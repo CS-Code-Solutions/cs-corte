@@ -1,5 +1,6 @@
 (function () {
-  const { db } = window.CorteFirebase || {};
+  const { auth, db } = window.CorteFirebase || {};
+  const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
   let ultimoPlanoCalculado = null;
   let materiaisCadastrados = [];
 
@@ -23,47 +24,143 @@
       .replace(/[\u0300-\u036f]/g, '');
   }
 
+  function obterEmpresaId() {
+    const perfil =
+      window.CorteFirebase && typeof window.CorteFirebase.getPerfilCache === 'function'
+        ? window.CorteFirebase.getPerfilCache()
+        : null;
+    if (perfil && perfil.empresaId) return perfil.empresaId;
+    if (auth && auth.currentUser && auth.currentUser.uid) return auth.currentUser.uid;
+    return '';
+  }
+
+  function lerMateriaisLocais() {
+    try {
+      const raw = localStorage.getItem(STORAGE_MATERIAIS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function normalizarMaterial(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const esp = Number(src.espessuraMm ?? src.espessura ?? src.espessuraChapa ?? 0);
+    const comp = Number(src.comprimentoChapaPadraoMm ?? src.comprimentoChapa ?? src.comprimento ?? 2750);
+    const larg = Number(src.larguraChapaPadraoMm ?? src.larguraChapa ?? src.largura ?? 1850);
+    return {
+      id: String(src.id || ''),
+      empresaId: String(src.empresaId || ''),
+      codigoMaterial: String(src.codigoMaterial ?? src.codigo ?? '').trim(),
+      nome: String(src.nome ?? src.material ?? '').trim(),
+      espessuraMm: Number.isFinite(esp) && esp > 0 ? esp : 15,
+      comprimentoChapaMm: Number.isFinite(comp) && comp >= 200 ? comp : 2750,
+      larguraChapaMm: Number.isFinite(larg) && larg >= 200 ? larg : 1850,
+      ativo: src.ativo !== false
+    };
+  }
+
   function buscarMaterialPorNome(nome) {
     const alvo = normalizarChave(nome);
     if (!alvo) return null;
     return materiaisCadastrados.find((m) => normalizarChave(m.nome) === alvo) || null;
   }
 
-  async function carregarMateriaisDisponiveis() {
-    const perfil = window.CorteFirebase && window.CorteFirebase.getPerfilCache ? window.CorteFirebase.getPerfilCache() : null;
+  function preencherSelectMateriais() {
     const select = document.getElementById('selectMaterialOtimizacao');
-    if (!db || !perfil || !perfil.empresaId) return;
+    if (!select) return;
+
+    const valorAtual = select.value;
+    select.innerHTML = '<option value="">Ajuste manual / Automático por linha</option>';
+
+    materiaisCadastrados.forEach((mat) => {
+      if (mat.ativo === false) return;
+      const opt = document.createElement('option');
+      opt.value = mat.id || mat.nome;
+      opt.textContent = `${mat.nome} (${mat.espessuraMm} mm)`;
+      opt.dataset.espessura = String(mat.espessuraMm);
+      opt.dataset.comprimento = String(mat.comprimentoChapaMm);
+      opt.dataset.largura = String(mat.larguraChapaMm);
+      opt.dataset.nome = mat.nome;
+      select.appendChild(opt);
+    });
+
+    if (valorAtual) {
+      select.value = valorAtual;
+    }
+  }
+
+  async function carregarMateriaisDisponiveis() {
+    materiaisCadastrados = lerMateriaisLocais()
+      .map(normalizarMaterial)
+      .filter((m) => m.nome && m.ativo !== false);
+    preencherSelectMateriais();
+
+    const empresaId = obterEmpresaId();
+    if (!db || !empresaId) return;
 
     try {
       const snap = await db
         .collection('materiais')
-        .where('empresaId', '==', perfil.empresaId)
+        .where('empresaId', '==', empresaId)
         .get();
 
-      materiaisCadastrados = snap.docs
-        .map((doc) => ({ id: doc.id, ...doc.data() }))
-        .filter((m) => m.ativo !== false);
+      const remotos = snap.docs
+        .map((doc) => normalizarMaterial({ id: doc.id, ...doc.data() }))
+        .filter((m) => m.nome && m.ativo !== false);
 
-      if (select) {
-        const valorAtual = select.value;
-        select.innerHTML = '<option value="">Ajuste manual / Automático por linha</option>';
-        materiaisCadastrados.forEach((mat) => {
-          const opt = document.createElement('option');
-          opt.value = mat.id;
-          const esp = Number(mat.espessura || mat.espessuraChapa || 0);
-          opt.textContent = esp > 0 ? `${mat.nome} (${esp} mm)` : mat.nome;
-          opt.dataset.espessura = esp > 0 ? String(esp) : '';
-          opt.dataset.nome = mat.nome || '';
-          select.appendChild(opt);
-        });
-        if (valorAtual) select.value = valorAtual;
+      if (remotos.length > 0 || materiaisCadastrados.length === 0) {
+        materiaisCadastrados = remotos;
+        preencherSelectMateriais();
       }
     } catch (e) {}
   }
 
+  async function obterConfiguracaoBase() {
+    const padrao = {
+      espessuraPadraoMm: 15,
+      serraKerfMm: 3.5,
+      comprimentoChapaPadraoMm: 2750,
+      larguraChapaPadraoMm: 1850,
+      margemRefilo: 10
+    };
+
+    if (window.CorteConfig && typeof window.CorteConfig.obterConfiguracao === 'function') {
+      const cfg = await window.CorteConfig.obterConfiguracao();
+      return {
+        espessuraPadraoMm: Number(cfg.espessuraPadraoMm ?? cfg.espessuraChapa ?? padrao.espessuraPadraoMm),
+        serraKerfMm: Number(cfg.serraKerfMm ?? cfg.espessuraSerra ?? padrao.serraKerfMm),
+        comprimentoChapaPadraoMm: Number(cfg.comprimentoChapaPadraoMm ?? cfg.comprimentoChapa ?? padrao.comprimentoChapaPadraoMm),
+        larguraChapaPadraoMm: Number(cfg.larguraChapaPadraoMm ?? cfg.larguraChapa ?? padrao.larguraChapaPadraoMm),
+        margemRefilo: Number(cfg.margemRefilo ?? padrao.margemRefilo)
+      };
+    }
+
+    const empresaId = obterEmpresaId();
+    if (db && empresaId) {
+      try {
+        const doc = await db.collection('configuracoes').doc(empresaId).get();
+        if (doc.exists) {
+          const d = doc.data() || {};
+          return {
+            espessuraPadraoMm: Number(d.espessuraPadraoMm ?? padrao.espessuraPadraoMm),
+            serraKerfMm: Number(d.serraKerfMm ?? padrao.serraKerfMm),
+            comprimentoChapaPadraoMm: Number(d.comprimentoChapaPadraoMm ?? padrao.comprimentoChapaPadraoMm),
+            larguraChapaPadraoMm: Number(d.larguraChapaPadraoMm ?? padrao.larguraChapaPadraoMm),
+            margemRefilo: Number(d.margemRefilo ?? padrao.margemRefilo)
+          };
+        }
+      } catch (e) {}
+    }
+
+    return padrao;
+  }
+
   function obterEspessuraChapaAtiva(materialPeca) {
-    const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     const selectMat = document.getElementById('selectMaterialOtimizacao');
+    const inputEsp = document.getElementById('espessuraChapaOtimizacao');
 
     if (selectMat && selectMat.value) {
       const opt = selectMat.options[selectMat.selectedIndex];
@@ -72,9 +169,8 @@
     }
 
     const matEncontrado = buscarMaterialPorNome(materialPeca);
-    if (matEncontrado) {
-      const espMat = Number(matEncontrado.espessura || matEncontrado.espessuraChapa || 0);
-      if (espMat > 0) return espMat;
+    if (matEncontrado && Number(matEncontrado.espessuraMm) > 0) {
+      return Number(matEncontrado.espessuraMm);
     }
 
     const espInput = Number(inputEsp?.value || 0);
@@ -85,8 +181,8 @@
     const badge = document.getElementById('badgeResumoConfig');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     if (!badge) return;
-    const espChapa = Number(inputEsp?.value || 15);
-    const espSerra = Number(cfgBase?.espessuraSerra || 3.5);
+    const espChapa = Number(inputEsp?.value || cfgBase?.espessuraPadraoMm || 15);
+    const espSerra = Number(cfgBase?.serraKerfMm ?? 3.5);
     badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm`;
   }
 
@@ -94,7 +190,7 @@
     const container = document.getElementById('resumoPlanoContainer');
     if (!container) return;
 
-    if (!plano || !plano.chapas || plano.chapas.length === 0) {
+    if (!plano || !plano.chapas && (!plano.grupos || plano.grupos.length === 0)) {
       container.classList.add('hidden');
       container.innerHTML = '';
       return;
@@ -112,11 +208,11 @@
       </div>
       <div class="stat-card">
         <span class="stat-label">Aproveitamento Médio</span>
-        <strong class="stat-value">${plano.aproveitamentoMedio.toFixed(1)}%</strong>
+        <strong class="stat-value">${Number(plano.aproveitamentoMedio || 0).toFixed(1)}%</strong>
       </div>
       <div class="stat-card">
         <span class="stat-label">Serra (Kerf)</span>
-        <strong class="stat-value">${plano.configuracao.espessuraSerra} mm</strong>
+        <strong class="stat-value">${plano.configuracao?.serraKerfMm ?? 3.5} mm</strong>
       </div>
     `;
   }
@@ -155,47 +251,51 @@
       return;
     }
 
-    const htmlGrupos = plano.grupos.map((grupo) => {
-      const cardsChapas = grupo.chapas.map((chapa, idx) => {
-        const rects = chapa.pecas
-          .map((peca) => {
-            const fill = peca.rotacionada ? '#dbeafe' : '#e0e7ff';
-            const stroke = '#1e40af';
+    const htmlGrupos = plano.grupos
+      .map((grupo) => {
+        const cardsChapas = (grupo.chapas || [])
+          .map((chapa, idx) => {
+            const rects = (chapa.pecas || [])
+              .map((peca) => {
+                const fill = peca.rotacionada ? '#dbeafe' : '#e0e7ff';
+                const stroke = '#1e40af';
+                return `
+                  <g>
+                    <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${fill}" stroke="${stroke}" stroke-width="4" />
+                    <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="48" fill="#141b24" font-family="sans-serif">${escapar(peca.id)}</text>
+                  </g>
+                `;
+              })
+              .join('');
+
             return `
-              <g>
-                <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${fill}" stroke="${stroke}" stroke-width="4" />
-                <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="48" fill="#141b24" font-family="sans-serif">${escapar(peca.id)}</text>
-              </g>
+              <div class="chapa-card">
+                <div class="chapa-card-meta">
+                  <span><strong>Chapa ${idx + 1}</strong> — ${chapa.largura} × ${chapa.comprimento} mm | Espessura: <strong>${chapa.espessuraChapa} mm</strong></span>
+                  <span class="badge-success">Aproveitamento: ${Number(chapa.aproveitamento || 0).toFixed(1)}%</span>
+                </div>
+                <div class="chapa-svg-wrapper">
+                  <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
+                    <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
+                    ${rects}
+                  </svg>
+                </div>
+              </div>
             `;
           })
           .join('');
 
         return `
-          <div class="chapa-card">
-            <div class="chapa-card-meta">
-              <span><strong>Chapa ${idx + 1}</strong> — ${chapa.largura} × ${chapa.comprimento} mm | Espessura: <strong>${chapa.espessuraChapa} mm</strong></span>
-              <span class="badge-success">Aproveitamento: ${chapa.aproveitamento.toFixed(1)}%</span>
+          <div class="card-panel">
+            <div class="material-group-header">
+              <h2>${escapar(grupo.material)} — ${grupo.espessuraChapa} mm</h2>
+              <span class="badge-info">${(grupo.chapas || []).length} chapa(s)</span>
             </div>
-            <div class="chapa-svg-wrapper">
-              <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
-                <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
-                ${rects}
-              </svg>
-            </div>
+            ${cardsChapas}
           </div>
         `;
-      }).join('');
-
-      return `
-        <div class="card-panel">
-          <div class="material-group-header">
-            <h2>${escapar(grupo.material)} — ${grupo.espessuraChapa} mm</h2>
-            <span class="badge-info">${grupo.chapas.length} chapa(s)</span>
-          </div>
-          ${cardsChapas}
-        </div>
-      `;
-    }).join('');
+      })
+      .join('');
 
     container.innerHTML = htmlGrupos;
   }
@@ -220,22 +320,35 @@
     }
 
     try {
-      const cfgBase = window.CorteConfig && typeof window.CorteConfig.obterConfiguracao === 'function'
-        ? await window.CorteConfig.obterConfiguracao()
-        : { espessuraSerra: 3.5, comprimentoChapa: 2750, larguraChapa: 1850, margemRefilo: 10 };
-
+      const cfgBase = await obterConfiguracaoBase();
       const leitura = await window.CorteArquivos.lerArquivoPecas(arquivo);
+
       const pecasEnriquecidas = (leitura.pecasValidas || []).map((p) => ({
         ...p,
         espessuraChapa: obterEspessuraChapaAtiva(p.material)
       }));
 
-      const titulo = document.getElementById('tituloProjetoCorte')?.value.trim() || arquivo.name.replace(/\.[^.]+$/, '');
+      const titulo =
+        document.getElementById('tituloProjetoCorte')?.value.trim() ||
+        arquivo.name.replace(/\.[^.]+$/, '');
+
       const plano = window.CorteEngine.gerarPlanoCorte({
         titulo,
         pecas: pecasEnriquecidas,
-        configuracao: cfgBase
+        configuracao: {
+          espessuraSerra: cfgBase.serraKerfMm,
+          comprimentoChapa: cfgBase.comprimentoChapaPadraoMm,
+          larguraChapa: cfgBase.larguraChapaPadraoMm,
+          margemRefilo: cfgBase.margemRefilo
+        }
       });
+
+      plano.configuracao = {
+        ...plano.configuracao,
+        serraKerfMm: cfgBase.serraKerfMm,
+        comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
+        larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm
+      };
 
       ultimoPlanoCalculado = plano;
       renderizarAlertas(leitura.pecasInvalidas || []);
@@ -275,23 +388,24 @@
       notificar('Calcule um plano antes de salvar no histórico.', 'warning');
       return;
     }
-    const perfil = window.CorteFirebase && window.CorteFirebase.getPerfilCache ? window.CorteFirebase.getPerfilCache() : null;
-    if (!db || !perfil || !perfil.empresaId) {
+
+    const empresaId = obterEmpresaId();
+    const uid = auth && auth.currentUser ? auth.currentUser.uid : '';
+    if (!db || !empresaId || !uid) {
       notificar('Sessão não autenticada para salvar no histórico.', 'error');
       return;
     }
 
     try {
-      await db.collection('planos_corte').add({
-        empresaId: perfil.empresaId,
-        criadoPorUid: perfil.uid,
-        criadoPorNome: perfil.nome,
-        titulo: ultimoPlanoCalculado.titulo,
-        totalChapas: ultimoPlanoCalculado.totalChapas,
-        totalPecasAlocadas: ultimoPlanoCalculado.totalPecasAlocadas,
-        aproveitamentoMedio: ultimoPlanoCalculado.aproveitamentoMedio,
-        configuracao: ultimoPlanoCalculado.configuracao,
-        grupos: ultimoPlanoCalculado.grupos,
+      await db.collection('historico_planos').add({
+        empresaId,
+        criadoPorUid: uid,
+        titulo: String(ultimoPlanoCalculado.titulo || 'Plano de Corte'),
+        totalChapas: Number(ultimoPlanoCalculado.totalChapas || 0),
+        totalPecasAlocadas: Number(ultimoPlanoCalculado.totalPecasAlocadas || 0),
+        aproveitamentoMedio: Number(ultimoPlanoCalculado.aproveitamentoMedio || 0),
+        configuracao: ultimoPlanoCalculado.configuracao || {},
+        grupos: ultimoPlanoCalculado.grupos || [],
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
       notificar('Plano salvo no histórico.', 'success');
@@ -314,30 +428,31 @@
     if (btnHist) btnHist.addEventListener('click', salvarNoHistorico);
 
     if (selectMat) {
-      selectMat.addEventListener('change', () => {
+      selectMat.addEventListener('change', async () => {
         const opt = selectMat.options[selectMat.selectedIndex];
         const esp = Number(opt?.dataset?.espessura || 0);
         if (esp > 0 && inputEsp) {
           inputEsp.value = esp;
         }
-        if (window.CorteConfig && typeof window.CorteConfig.obterConfiguracao === 'function') {
-          window.CorteConfig.obterConfiguracao().then(atualizarBadgeResumo);
-        }
+        const cfgBase = await obterConfiguracaoBase();
+        atualizarBadgeResumo(cfgBase);
       });
     }
 
     if (inputEsp) {
-      inputEsp.addEventListener('input', () => {
-        if (window.CorteConfig && typeof window.CorteConfig.obterConfiguracao === 'function') {
-          window.CorteConfig.obterConfiguracao().then(atualizarBadgeResumo);
-        }
+      inputEsp.addEventListener('input', async () => {
+        const cfgBase = await obterConfiguracaoBase();
+        atualizarBadgeResumo(cfgBase);
       });
     }
 
     carregarMateriaisDisponiveis();
-    if (window.CorteConfig && typeof window.CorteConfig.obterConfiguracao === 'function') {
-      window.CorteConfig.obterConfiguracao().then(atualizarBadgeResumo);
-    }
+    obterConfiguracaoBase().then((cfgBase) => {
+      if (inputEsp && (!inputEsp.value || Number(inputEsp.value) <= 0)) {
+        inputEsp.value = cfgBase.espessuraPadraoMm || 15;
+      }
+      atualizarBadgeResumo(cfgBase);
+    });
   }
 
   window.initPlanoCorte = initPlanoCorte;

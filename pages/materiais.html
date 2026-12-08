@@ -1,0 +1,69 @@
+<section class="page-section">
+  <div class="section-header">
+    <div>
+      <h1>Cadastro de Materiais</h1>
+      <p class="text-muted">Cadastre o código do material, descrição e espessura para agrupamento automático nas chapas.</p>
+    </div>
+  </div>
+
+  <form id="formCadastroMaterial" class="card-panel">
+    <div class="grid-form-4">
+      <div class="field-group">
+        <label for="matCodigo">Código do Material *</label>
+        <input type="text" id="matCodigo" required maxlength="30" placeholder="Ex.: MDF-15-BR" />
+      </div>
+
+      <div class="field-group">
+        <label for="matNome">Nome / Padrão *</label>
+        <input type="text" id="matNome" required maxlength="80" placeholder="Ex.: MDF Branco Tx" />
+      </div>
+
+      <div class="field-group">
+        <label for="matEspessura">Espessura (mm) *</label>
+        <input type="number" id="matEspessura" required min="1" max="100" step="0.5" value="15" />
+      </div>
+
+      <div class="field-group">
+        <label for="matCompChapa">Comprimento Chapa (mm)</label>
+        <input type="number" id="matCompChapa" min="100" max="6000" value="2750" />
+      </div>
+
+      <div class="field-group">
+        <label for="matLargChapa">Largura Chapa (mm)</label>
+        <input type="number" id="matLargChapa" min="100" max="6000" value="1850" />
+      </div>
+
+      <div class="field-group field-actions-bottom">
+        <button type="submit" class="btn-primary" id="btnSalvarMaterial">
+          <i data-lucide="plus"></i>
+          <span>Cadastrar Material</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <div class="card-panel">
+    <div class="table-toolbar">
+      <input type="search" id="buscaMaterialInput" placeholder="Filtrar por código ou nome..." />
+    </div>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Material</th>
+            <th>Espessura</th>
+            <th>Chapa Padrão</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tabelaMateriaisBody">
+          <tr>
+            <td colspan="5">Carregando materiais...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

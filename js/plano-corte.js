@@ -394,23 +394,25 @@
                   <span><strong>Chapa ${idx + 1}</strong> — ${chapa.largura} × ${chapa.comprimento} mm | Espessura: <strong>${chapa.espessuraChapa} mm</strong></span>
                   <span class="badge-success">Aproveitamento: ${Number(chapa.aproveitamento || 0).toFixed(1)}%</span>
                 </div>
-                <div class="chapa-svg-wrapper">
-                  <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
-                    <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
-                    ${rectsPecas}
-                    ${rectsRetalhos}
-                  </svg>
-                </div>
-                ${
-                  passosHtml
-                    ? `
-                  <div class="sequencia-cortes-box">
-                    <h3>Sequência de Cortes — Chapa ${idx + 1}</h3>
-                    <ol class="sequencia-cortes-lista">${passosHtml}</ol>
+                <div class="chapa-body-grid">
+                  <div class="chapa-svg-wrapper">
+                    <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
+                      <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
+                      ${rectsPecas}
+                      ${rectsRetalhos}
+                    </svg>
                   </div>
-                `
-                    : ''
-                }
+                  ${
+                    passosHtml
+                      ? `
+                    <div class="sequencia-cortes-box">
+                      <h3>Sequência de Cortes — Chapa ${idx + 1}</h3>
+                      <ol class="sequencia-cortes-lista">${passosHtml}</ol>
+                    </div>
+                  `
+                      : ''
+                  }
+                </div>
               </div>
             `;
           })

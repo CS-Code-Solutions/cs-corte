@@ -2,53 +2,57 @@
   <div class="section-header">
     <div>
       <h1>Cadastro de Materiais</h1>
-      <p class="text-muted">Cadastre o código do material, descrição e espessura para agrupamento automático nas chapas.</p>
+      <p class="text-muted">Cadastre os tipos de MDF/chapas com espessura e dimensões padrão para uso automático na otimização.</p>
     </div>
   </div>
 
-  <form id="formCadastroMaterial" class="card-panel">
+  <form id="formMaterial" class="card-panel" novalidate>
+    <input type="hidden" id="matEditId" value="" />
+
     <div class="grid-form-4">
       <div class="field-group">
-        <label for="matCodigo">Código do Material *</label>
-        <input type="text" id="matCodigo" required maxlength="30" placeholder="Ex.: MDF-15-BR" />
+        <label for="matCodigo">Código</label>
+        <input type="text" id="matCodigo" placeholder="Ex.: MDF-15-BR" maxlength="40" />
       </div>
 
       <div class="field-group">
-        <label for="matNome">Nome / Padrão *</label>
-        <input type="text" id="matNome" required maxlength="80" placeholder="Ex.: MDF Branco Tx" />
+        <label for="matNome">Material *</label>
+        <input type="text" id="matNome" placeholder="Ex.: Branco" maxlength="80" required />
       </div>
 
       <div class="field-group">
         <label for="matEspessura">Espessura (mm) *</label>
-        <input type="number" id="matEspessura" required min="1" max="100" step="0.5" value="15" />
+        <input type="number" id="matEspessura" step="0.5" min="1" max="60" value="15" required />
       </div>
 
       <div class="field-group">
-        <label for="matCompChapa">Comprimento Chapa (mm)</label>
-        <input type="number" id="matCompChapa" min="100" max="6000" value="2750" />
+        <label for="matComprimento">Comprimento Chapa (mm)</label>
+        <input type="number" id="matComprimento" step="1" min="200" max="6000" value="2750" />
       </div>
 
       <div class="field-group">
-        <label for="matLargChapa">Largura Chapa (mm)</label>
-        <input type="number" id="matLargChapa" min="100" max="6000" value="1850" />
+        <label for="matLargura">Largura Chapa (mm)</label>
+        <input type="number" id="matLargura" step="1" min="200" max="3000" value="1850" />
       </div>
+    </div>
 
-      <div class="field-group field-actions-bottom">
-        <button type="submit" class="btn-primary" id="btnSalvarMaterial">
-          <i data-lucide="plus"></i>
-          <span>Cadastrar Material</span>
-        </button>
-      </div>
+    <div class="form-footer-actions field-actions-bottom">
+      <button type="submit" class="btn-primary" id="btnSalvarMaterial">
+        <span>Cadastrar Material</span>
+      </button>
+      <button type="button" class="btn-secondary hidden" id="btnCancelarEdicaoMaterial">
+        <span>Cancelar Edição</span>
+      </button>
     </div>
   </form>
 
   <div class="card-panel">
     <div class="table-toolbar">
-      <input type="search" id="buscaMaterialInput" placeholder="Filtrar por código ou nome..." />
+      <input type="search" id="filtroMateriais" placeholder="Filtrar por código ou nome..." />
     </div>
 
     <div class="table-responsive">
-      <table class="data-table">
+      <table class="data-table" aria-label="Lista de materiais cadastrados">
         <thead>
           <tr>
             <th>Código</th>
@@ -58,9 +62,9 @@
             <th>Ações</th>
           </tr>
         </thead>
-        <tbody id="tabelaMateriaisBody">
+        <tbody id="tbodyMateriais">
           <tr>
-            <td colspan="5">Carregando materiais...</td>
+            <td colspan="5" class="empty-state">Nenhum material encontrado.</td>
           </tr>
         </tbody>
       </table>

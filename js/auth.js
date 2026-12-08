@@ -1,9 +1,33 @@
 (function () {
   const STORAGE_KEY = 'corte_perfil_ui';
   const { auth, db } = window.CorteFirebase || {};
-  const { mostrarToast } = window.CorteUtils || {};
 
   const isLoginPage = window.location.pathname.endsWith('login.html');
+
+  function notificar(mensagem, tipo = 'info') {
+    if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
+      window.CorteUtils.mostrarToast(mensagem, tipo);
+    } else {
+      console.warn(`[${tipo}] ${mensagem}`);
+    }
+  }
+
+  function traduzirErroAuth(err) {
+    const code = err && err.code ? String(err.code) : '';
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return 'E-mail ou senha inválidos.';
+    }
+    if (code === 'auth/invalid-email') {
+      return 'Formato de e-mail inválido.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Login por E-mail/senha desativado no Firebase Authentication.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
+    }
+    return 'Falha ao autenticar. Verifique o e-mail, a senha e a configuração no Firebase.';
+  }
 
   function salvarPerfilLocal(perfil) {
     try {
@@ -58,11 +82,15 @@
         const btn = document.getElementById('btnEntrar');
 
         if (!aceite) {
-          mostrarToast('Aceite a Política de Privacidade para continuar.', 'warning');
+          notificar('Aceite a Política de Privacidade para continuar.', 'warning');
           return;
         }
         if (!email || !senha) {
-          mostrarToast('Informe e-mail e senha.', 'warning');
+          notificar('Informe e-mail e senha.', 'warning');
+          return;
+        }
+        if (!auth) {
+          notificar('Firebase Auth não inicializado. Verifique js/firebase-config.js.', 'error');
           return;
         }
 
@@ -71,7 +99,7 @@
           await auth.signInWithEmailAndPassword(email, senha);
           window.location.replace('index.html');
         } catch (err) {
-          mostrarToast('E-mail ou senha inválidos.', 'error');
+          notificar(traduzirErroAuth(err), 'error');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -84,14 +112,18 @@
       btnReset.addEventListener('click', async () => {
         const email = document.getElementById('loginEmail')?.value.trim();
         if (!email) {
-          mostrarToast('Digite seu e-mail no campo acima para recuperar a senha.', 'warning');
+          notificar('Digite seu e-mail no campo acima para recuperar a senha.', 'warning');
+          return;
+        }
+        if (!auth) {
+          notificar('Firebase Auth não inicializado.', 'error');
           return;
         }
         try {
           await auth.sendPasswordResetEmail(email);
-          mostrarToast('E-mail de recuperação enviado.', 'success');
+          notificar('E-mail de recuperação enviado.', 'success');
         } catch (err) {
-          mostrarToast('Não foi possível enviar o e-mail de recuperação.', 'error');
+          notificar(traduzirErroAuth(err), 'error');
         }
       });
     }

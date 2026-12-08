@@ -1,21 +1,86 @@
-
 (function () {
-  const { escaparHTML, sanitizarNumero, mostrarToast, atualizarIcones } = window.CorteUtils || {};
-  let listaMateriaisCache = [];
+  const { auth, db } = window.CorteFirebase || {};
+  const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
+  let listaMateriais = [];
 
-  function renderizarTabelaMateriais(filtro = '') {
-    const tbody = document.getElementById('tabelaMateriaisBody');
+  function notificar(msg, tipo = 'info') {
+    if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
+      window.CorteUtils.mostrarToast(msg, tipo);
+    }
+  }
+
+  function escapar(texto) {
+    return window.CorteUtils && typeof window.CorteUtils.escaparHTML === 'function'
+      ? window.CorteUtils.escaparHTML(texto)
+      : String(texto ?? '');
+  }
+
+  function obterEmpresaId() {
+    const perfil = window.CorteFirebase && typeof window.CorteFirebase.getPerfilCache === 'function'
+      ? window.CorteFirebase.getPerfilCache()
+      : null;
+    if (perfil && perfil.empresaId) return perfil.empresaId;
+    if (auth && auth.currentUser && auth.currentUser.uid) return auth.currentUser.uid;
+    return 'local_default';
+  }
+
+  function lerMateriaisLocais() {
+    try {
+      const raw = localStorage.getItem(STORAGE_MATERIAIS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function salvarMateriaisLocais(lista) {
+    try {
+      localStorage.setItem(STORAGE_MATERIAIS_KEY, JSON.stringify(lista));
+    } catch (e) {}
+  }
+
+  function normalizarMaterial(id, raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const esp = Number(src.espessura ?? src.espessuraChapa ?? 15);
+    const comp = Number(src.comprimentoChapa ?? src.comprimento ?? 2750);
+    const larg = Number(src.larguraChapa ?? src.largura ?? 1850);
+    return {
+      id: String(id || src.id || `mat_${Date.now()}`),
+      empresaId: src.empresaId || obterEmpresaId(),
+      codigo: String(src.codigo || '').trim(),
+      nome: String(src.nome || src.material || '').trim(),
+      espessura: Number.isFinite(esp) && esp > 0 ? esp : 15,
+      comprimentoChapa: Number.isFinite(comp) && comp >= 200 ? comp : 2750,
+      larguraChapa: Number.isFinite(larg) && larg >= 200 ? larg : 1850,
+      ativo: src.ativo !== false
+    };
+  }
+
+  function renderizarTabela() {
+    const tbody = document.getElementById('tbodyMateriais');
     if (!tbody) return;
 
-    const termo = filtro.trim().toLowerCase();
-    const filtrados = listaMateriaisCache.filter(
-      (m) =>
-        String(m.codigoMaterial || '').toLowerCase().includes(termo) ||
-        String(m.nome || '').toLowerCase().includes(termo)
-    );
+    const termo = String(document.getElementById('filtroMateriais')?.value || '')
+      .trim()
+      .toLowerCase();
+
+    const filtrados = listaMateriais.filter((m) => {
+      if (m.ativo === false) return false;
+      if (!termo) return true;
+      return (
+        m.codigo.toLowerCase().includes(termo) ||
+        m.nome.toLowerCase().includes(termo)
+      );
+    });
 
     if (filtrados.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5">Nenhum material encontrado.</td></tr>';
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="empty-state">Nenhum material encontrado.</td>
+        </tr>
+      `;
       return;
     }
 
@@ -23,119 +88,237 @@
       .map(
         (m) => `
         <tr>
-          <td><strong>${escaparHTML(m.codigoMaterial)}</strong></td>
-          <td>${escaparHTML(m.nome)}</td>
-          <td>${escaparHTML(m.espessuraMm)} mm</td>
-          <td>${escaparHTML(m.comprimentoChapaMm)} x ${escaparHTML(m.larguraChapaMm)} mm</td>
-          <td>
-            <button type="button" class="btn-secondary btn-sm" data-excluir-mat="${escaparHTML(m.id)}">
-              Excluir
-            </button>
+          <td>${escapar(m.codigo || '—')}</td>
+          <td><strong>${escapar(m.nome)}</strong></td>
+          <td>${m.espessura} mm</td>
+          <td>${m.comprimentoChapa} × ${m.larguraChapa} mm</td>
+          <td class="actions-cell">
+            <button type="button" class="btn-secondary btn-sm" data-acao="editar" data-id="${escapar(m.id)}">Editar</button>
+            <button type="button" class="btn-secondary btn-sm" data-acao="excluir" data-id="${escapar(m.id)}">Excluir</button>
           </td>
         </tr>
       `
       )
       .join('');
-    atualizarIcones();
   }
 
-  window.initMateriais = function () {
-    const perfil = window.CorteFirebase?.getPerfilCache();
-    const db = window.CorteFirebase?.db;
+  function limparFormulario() {
+    const editId = document.getElementById('matEditId');
+    const codigo = document.getElementById('matCodigo');
+    const nome = document.getElementById('matNome');
+    const esp = document.getElementById('matEspessura');
+    const comp = document.getElementById('matComprimento');
+    const larg = document.getElementById('matLargura');
+    const btnSalvar = document.getElementById('btnSalvarMaterial');
+    const btnCancelar = document.getElementById('btnCancelarEdicaoMaterial');
 
-    if (db && perfil?.empresaId) {
-      const unsubscribe = db
+    if (editId) editId.value = '';
+    if (codigo) codigo.value = '';
+    if (nome) nome.value = '';
+    if (esp) esp.value = '15';
+    if (comp) comp.value = '2750';
+    if (larg) larg.value = '1850';
+    if (btnSalvar) btnSalvar.innerHTML = '<span>Cadastrar Material</span>';
+    if (btnCancelar) btnCancelar.classList.add('hidden');
+  }
+
+  function preencherParaEdicao(mat) {
+    const editId = document.getElementById('matEditId');
+    const codigo = document.getElementById('matCodigo');
+    const nome = document.getElementById('matNome');
+    const esp = document.getElementById('matEspessura');
+    const comp = document.getElementById('matComprimento');
+    const larg = document.getElementById('matLargura');
+    const btnSalvar = document.getElementById('btnSalvarMaterial');
+    const btnCancelar = document.getElementById('btnCancelarEdicaoMaterial');
+
+    if (editId) editId.value = mat.id;
+    if (codigo) codigo.value = mat.codigo;
+    if (nome) nome.value = mat.nome;
+    if (esp) esp.value = mat.espessura;
+    if (comp) comp.value = mat.comprimentoChapa;
+    if (larg) larg.value = mat.larguraChapa;
+    if (btnSalvar) btnSalvar.innerHTML = '<span>Salvar Alterações</span>';
+    if (btnCancelar) btnCancelar.classList.remove('hidden');
+  }
+
+  async function carregarMateriais() {
+    listaMateriais = lerMateriaisLocais().map((m) => normalizarMaterial(m.id, m));
+    renderizarTabela();
+
+    const empresaId = obterEmpresaId();
+    if (!db || !empresaId || empresaId === 'local_default') return;
+
+    try {
+      const snap = await db
         .collection('materiais')
-        .where('empresaId', '==', perfil.empresaId)
-        .onSnapshot(
-          (snap) => {
-            listaMateriaisCache = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            const busca = document.getElementById('buscaMaterialInput')?.value || '';
-            renderizarTabelaMateriais(busca);
-          },
-          () => {
-            mostrarToast('Erro ao carregar materiais.', 'error');
-          }
-        );
-      if (window.CorteRouter) window.CorteRouter.registrarListener(unsubscribe);
+        .where('empresaId', '==', empresaId)
+        .get();
+
+      const remotos = snap.docs
+        .map((doc) => normalizarMaterial(doc.id, doc.data()))
+        .filter((m) => m.ativo !== false);
+
+      if (remotos.length > 0 || listaMateriais.length === 0) {
+        listaMateriais = remotos;
+        salvarMateriaisLocais(listaMateriais);
+        renderizarTabela();
+      }
+    } catch (err) {
+      console.warn('Usando lista local de materiais:', err.message);
+    }
+  }
+
+  async function salvarMaterial(e) {
+    e.preventDefault();
+
+    const btnSalvar = document.getElementById('btnSalvarMaterial');
+    const editId = String(document.getElementById('matEditId')?.value || '').trim();
+    const codigo = String(document.getElementById('matCodigo')?.value || '').trim();
+    const nome = String(document.getElementById('matNome')?.value || '').trim();
+    const espessura = Number(document.getElementById('matEspessura')?.value || 0);
+    const comprimentoChapa = Number(document.getElementById('matComprimento')?.value || 2750);
+    const larguraChapa = Number(document.getElementById('matLargura')?.value || 1850);
+
+    if (!nome) {
+      notificar('Informe o nome do material.', 'warning');
+      return;
+    }
+    if (!Number.isFinite(espessura) || espessura <= 0) {
+      notificar('Informe uma espessura válida (mm).', 'warning');
+      return;
     }
 
-    const form = document.getElementById('formCadastroMaterial');
+    const empresaId = obterEmpresaId();
+    const payload = {
+      empresaId,
+      codigo,
+      nome,
+      espessura,
+      comprimentoChapa: Number.isFinite(comprimentoChapa) && comprimentoChapa >= 200 ? comprimentoChapa : 2750,
+      larguraChapa: Number.isFinite(larguraChapa) && larguraChapa >= 200 ? larguraChapa : 1850,
+      ativo: true
+    };
+
+    try {
+      if (btnSalvar) btnSalvar.disabled = true;
+
+      let idFinal = editId || `local_${Date.now()}`;
+      let sincronizadoNuvem = false;
+
+      if (db && empresaId && empresaId !== 'local_default') {
+        try {
+          if (editId && !editId.startsWith('local_')) {
+            await db.collection('materiais').doc(editId).set(
+              {
+                ...payload,
+                atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+              },
+              { merge: true }
+            );
+            idFinal = editId;
+          } else {
+            const docRef = await db.collection('materiais').add({
+              ...payload,
+              criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            idFinal = docRef.id;
+          }
+          sincronizadoNuvem = true;
+        } catch (errFire) {
+          console.warn('Falha ao gravar no Firestore, salvando localmente:', errFire.message);
+        }
+      }
+
+      const itemSalvo = normalizarMaterial(idFinal, payload);
+      const idxExistente = listaMateriais.findIndex((m) => m.id === editId || m.id === idFinal);
+      if (idxExistente >= 0) {
+        listaMateriais[idxExistente] = itemSalvo;
+      } else {
+        listaMateriais.unshift(itemSalvo);
+      }
+
+      salvarMateriaisLocais(listaMateriais);
+      renderizarTabela();
+      limparFormulario();
+
+      notificar(
+        sincronizadoNuvem
+          ? 'Material cadastrado com sucesso!'
+          : 'Material salvo localmente (verifique regras do Firestore).',
+        'success'
+      );
+    } catch (err) {
+      console.error('Erro ao cadastrar material:', err);
+      notificar(err.message || 'Erro ao cadastrar material.', 'error');
+    } finally {
+      if (btnSalvar) btnSalvar.disabled = false;
+    }
+  }
+
+  async function excluirMaterial(id) {
+    const empresaId = obterEmpresaId();
+    listaMateriais = listaMateriais.filter((m) => m.id !== id);
+    salvarMateriaisLocais(listaMateriais);
+    renderizarTabela();
+
+    if (db && empresaId && empresaId !== 'local_default' && !id.startsWith('local_')) {
+      try {
+        await db.collection('materiais').doc(id).delete();
+      } catch (err) {
+        console.warn('Erro ao remover material na nuvem:', err.message);
+      }
+    }
+    notificar('Material removido.', 'info');
+  }
+
+  function initMateriais() {
+    const form = document.getElementById('formMaterial');
+    const filtro = document.getElementById('filtroMateriais');
+    const tbody = document.getElementById('tbodyMateriais');
+    const btnCancelar = document.getElementById('btnCancelarEdicaoMaterial');
+
     if (form && !form.dataset.bound) {
       form.dataset.bound = 'true';
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!db || !perfil?.empresaId) {
-          mostrarToast('Usuário não autenticado.', 'error');
-          return;
-        }
-
-        const codigoMaterial = document.getElementById('matCodigo')?.value.trim().toUpperCase();
-        const nome = document.getElementById('matNome')?.value.trim();
-        const espessuraMm = sanitizarNumero(document.getElementById('matEspessura')?.value, 15, 0.5, 200);
-        const comprimentoChapaMm = sanitizarNumero(document.getElementById('matCompChapa')?.value, 2750, 100, 10000);
-        const larguraChapaMm = sanitizarNumero(document.getElementById('matLargChapa')?.value, 1850, 100, 10000);
-
-        if (!codigoMaterial || !nome) {
-          mostrarToast('Preencha código e nome do material.', 'warning');
-          return;
-        }
-
-        const duplicado = listaMateriaisCache.some(
-          (m) => String(m.codigoMaterial || '').toUpperCase() === codigoMaterial
-        );
-        if (duplicado) {
-          mostrarToast('Já existe um material com esse código.', 'warning');
-          return;
-        }
-
-        const btn = document.getElementById('btnSalvarMaterial');
-        try {
-          if (btn) btn.disabled = true;
-          await db.collection('materiais').add({
-            empresaId: perfil.empresaId,
-            codigoMaterial,
-            nome,
-            espessuraMm,
-            comprimentoChapaMm,
-            larguraChapaMm,
-            criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-          });
-          form.reset();
-          document.getElementById('matEspessura').value = '15';
-          document.getElementById('matCompChapa').value = '2750';
-          document.getElementById('matLargChapa').value = '1850';
-          mostrarToast('Material cadastrado.', 'success');
-        } catch (err) {
-          mostrarToast('Erro ao salvar material.', 'error');
-        } finally {
-          if (btn) btn.disabled = false;
-        }
-      });
+      form.addEventListener('submit', salvarMaterial);
     }
 
-    const inputBusca = document.getElementById('buscaMaterialInput');
-    if (inputBusca && !inputBusca.dataset.bound) {
-      inputBusca.dataset.bound = 'true';
-      inputBusca.addEventListener('input', (e) => {
-        renderizarTabelaMateriais(e.target.value);
-      });
+    if (filtro && !filtro.dataset.bound) {
+      filtro.dataset.bound = 'true';
+      filtro.addEventListener('input', renderizarTabela);
     }
 
-    const tbody = document.getElementById('tabelaMateriaisBody');
+    if (btnCancelar && !btnCancelar.dataset.bound) {
+      btnCancelar.dataset.bound = 'true';
+      btnCancelar.addEventListener('click', limparFormulario);
+    }
+
     if (tbody && !tbody.dataset.bound) {
       tbody.dataset.bound = 'true';
-      tbody.addEventListener('click', async (e) => {
-        const btnDel = e.target.closest('[data-excluir-mat]');
-        if (!btnDel || !db) return;
-        const id = btnDel.getAttribute('data-excluir-mat');
-        try {
-          await db.collection('materiais').doc(id).delete();
-          mostrarToast('Material removido.', 'success');
-        } catch (err) {
-          mostrarToast('Não foi possível excluir o material.', 'error');
+      tbody.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-acao]');
+        if (!btn) return;
+        const acao = btn.getAttribute('data-acao');
+        const id = btn.getAttribute('data-id');
+        const mat = listaMateriais.find((m) => m.id === id);
+        if (!mat) return;
+
+        if (acao === 'editar') {
+          preencherParaEdicao(mat);
+        } else if (acao === 'excluir') {
+          excluirMaterial(id);
         }
       });
+    }
+
+    carregarMateriais();
+  }
+
+  window.initMateriais = initMateriais;
+  window.CorteMateriais = {
+    obterLista: () => {
+      if (listaMateriais.length > 0) return listaMateriais;
+      return lerMateriaisLocais().map((m) => normalizarMaterial(m.id, m));
     }
   };
 })();

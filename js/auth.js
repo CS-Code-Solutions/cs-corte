@@ -1,5 +1,6 @@
 (function () {
   const STORAGE_KEY = 'corte_perfil_ui';
+  const LGPD_GLOBAL_KEY = 'corte_lgpd_aceite_v1';
   const { auth, db } = window.CorteFirebase || {};
   const isLoginPage = window.location.pathname.endsWith('login.html');
 
@@ -9,9 +10,73 @@
     }
   }
 
+  function chaveLgpdUsuario(uid) {
+    return uid ? `lgpd_aceite_${uid}` : LGPD_GLOBAL_KEY;
+  }
+
+  function jaAceitouLgpd(uid) {
+    try {
+      if (localStorage.getItem(LGPD_GLOBAL_KEY) === 'true') return true;
+      if (uid && localStorage.getItem(chaveLgpdUsuario(uid)) === 'true') return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function salvarAceiteLgpdLocal(uid) {
+    try {
+      localStorage.setItem(LGPD_GLOBAL_KEY, 'true');
+      if (uid) {
+        localStorage.setItem(chaveLgpdUsuario(uid), 'true');
+      }
+    } catch (e) {}
+  }
+
+  async function registrarAceiteNoFirestore(user, perfil) {
+    if (!db || !user) return;
+    try {
+      const uid = user.uid;
+      const docRef = db.collection('termos_aceites').doc(uid);
+      const snap = await docRef.get();
+      if (snap.exists && snap.data()?.aceito === true) {
+        salvarAceiteLgpdLocal(uid);
+        return;
+      }
+      await docRef.set(
+        {
+          aceito: true,
+          versao: '1.0',
+          nome: perfil?.nome || user.displayName || (user.email ? user.email.split('@')[0] : 'Operador'),
+          email: user.email || '',
+          dataAceite: firebase.firestore.FieldValue.serverTimestamp(),
+          userAgent: navigator.userAgent || ''
+        },
+        { merge: true }
+      );
+      salvarAceiteLgpdLocal(uid);
+    } catch (err) {
+      console.warn('Não foi possível gravar aceite LGPD no Firestore:', err.message);
+    }
+  }
+
+  function atualizarVisibilidadeCheckboxLgpd() {
+    const box = document.getElementById('lgpdConsentBox');
+    const checkbox = document.getElementById('aceiteLgpd');
+    const aceito = jaAceitouLgpd();
+    if (box) {
+      box.classList.toggle('hidden', aceito);
+    }
+    if (checkbox && aceito) {
+      checkbox.checked = true;
+    }
+  }
+
   function traduzirErroAuth(err) {
     const code = err && err.code ? String(err.code) : '';
-    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
       return 'E-mail ou senha inválidos.';
     }
     if (code === 'auth/invalid-email') return 'Formato de e-mail inválido.';
@@ -74,6 +139,18 @@
   }
 
   function inicializarFormularioLogin() {
+    atualizarVisibilidadeCheckboxLgpd();
+
+    const checkbox = document.getElementById('aceiteLgpd');
+    if (checkbox && !checkbox.dataset.bound) {
+      checkbox.dataset.bound = 'true';
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          salvarAceiteLgpdLocal();
+        }
+      });
+    }
+
     const form = document.getElementById('formLogin');
     if (form && !form.dataset.bound) {
       form.dataset.bound = 'true';
@@ -81,11 +158,12 @@
         e.preventDefault();
         const email = document.getElementById('loginEmail')?.value.trim();
         const senha = document.getElementById('loginSenha')?.value;
-        const aceite = document.getElementById('aceiteLgpd')?.checked;
+        const aceiteMarcado = Boolean(document.getElementById('aceiteLgpd')?.checked);
+        const aceiteValido = jaAceitouLgpd() || aceiteMarcado;
         const btn = document.getElementById('btnEntrar');
 
-        if (!aceite) {
-          notificar('Aceite a Política de Privacidade para continuar.', 'warning');
+        if (!aceiteValido) {
+          notificar('Selecione "Concordo com a Política de Privacidade" para prosseguir.', 'warning');
           return;
         }
         if (!email || !senha) {
@@ -99,6 +177,7 @@
 
         try {
           if (btn) btn.disabled = true;
+          salvarAceiteLgpdLocal();
           await auth.signInWithEmailAndPassword(email, senha);
           window.location.replace('index.html');
         } catch (err) {
@@ -155,6 +234,7 @@
     auth.onAuthStateChanged(async (user) => {
       if (!user) {
         limparPerfilLocal();
+        atualizarVisibilidadeCheckboxLgpd();
         if (!isLoginPage) {
           window.location.replace('login.html');
         } else if (window.AntiFlicker) {
@@ -170,6 +250,10 @@
 
       const perfil = await carregarOuCriarPerfil(user);
       salvarPerfilLocal(perfil);
+      if (jaAceitouLgpd(user.uid)) {
+        await registrarAceiteNoFirestore(user, perfil);
+      }
+
       const elNome = document.getElementById('userNameDisplay');
       if (elNome) elNome.textContent = perfil.nome;
       if (window.AntiFlicker) window.AntiFlicker.reveal(perfil);

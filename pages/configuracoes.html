@@ -1,1 +1,50 @@
 
+<section class="page-section">
+  <div class="section-header">
+    <div>
+      <h1>Configurações Gerais</h1>
+      <p class="text-muted">Defina a espessura padrão das peças, espessura da serra circular e dimensões base da chapa.</p>
+    </div>
+  </div>
+
+  <form id="formConfiguracoesGerais" class="card-panel">
+    <div class="grid-form-3">
+      <div class="field-group">
+        <label for="cfgEspessuraPadrao">Espessura Padrão da Peça / Chapa (mm)</label>
+        <input type="number" id="cfgEspessuraPadrao" min="1" max="100" step="0.5" required />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgSerraKerf">Espessura da Serra Circular / Kerf (mm)</label>
+        <input type="number" id="cfgSerraKerf" min="0" max="20" step="0.1" required />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgRefilo">Margem de Refilo da Chapa (mm)</label>
+        <input type="number" id="cfgRefilo" min="0" max="100" step="1" required />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgCompChapa">Comprimento Padrão da Chapa (mm)</label>
+        <input type="number" id="cfgCompChapa" min="100" max="6000" step="1" required />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgLargChapa">Largura Padrão da Chapa (mm)</label>
+        <input type="number" id="cfgLargChapa" min="100" max="6000" step="1" required />
+      </div>
+
+      <div class="field-group">
+        <label for="cfgSobraMinima">Sobra Mínima Reaproveitável (mm)</label>
+        <input type="number" id="cfgSobraMinima" min="50" max="2000" step="10" required />
+      </div>
+    </div>
+
+    <div class="form-footer-actions">
+      <button type="submit" class="btn-primary" id="btnSalvarConfig">
+        <i data-lucide="save"></i>
+        <span>Salvar Configurações</span>
+      </button>
+    </div>
+  </form>
+</section>

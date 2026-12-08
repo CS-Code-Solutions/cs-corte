@@ -1,1 +1,50 @@
+<section class="page-section">
+  <div class="section-header">
+    <div>
+      <h1>Plano de Corte — Serra Circular</h1>
+      <p class="text-muted">Importe CSV ou XLS, agrupe por material com a espessura configurada e exporte em PTX.</p>
+    </div>
+    <div class="header-actions">
+      <span class="badge-info" id="badgeResumoConfig">Espessura: 15 mm | Serra: 3,5 mm</span>
+    </div>
+  </div>
 
+  <div class="card-panel">
+    <div class="grid-form-3">
+      <div class="field-group">
+        <label for="tituloProjetoCorte">Nome do Projeto / Lote</label>
+        <input type="text" id="tituloProjetoCorte" placeholder="Ex.: Cozinha Cliente Silva" maxlength="80" />
+      </div>
+
+      <div class="field-group">
+        <label for="inputArquivoPecas">Arquivo de Peças (.CSV, .XLS, .XLSX)</label>
+        <input type="file" id="inputArquivoPecas" accept=".csv,.xls,.xlsx" />
+      </div>
+
+      <div class="field-group field-actions-bottom">
+        <button type="button" class="btn-primary" id="btnCalcularPlano">
+          <i data-lucide="play"></i>
+          <span>Calcular Plano</span>
+        </button>
+        <button type="button" class="btn-secondary" id="btnExportarPTX" disabled>
+          <i data-lucide="download"></i>
+          <span>Exportar .PTX</span>
+        </button>
+        <button type="button" class="btn-secondary" id="btnSalvarHistorico" disabled>
+          <i data-lucide="save"></i>
+          <span>Salvar no Histórico</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="alertaPecasInvalidas" class="card-panel alert-box hidden"></div>
+
+  <div id="resumoPlanoContainer" class="stats-grid hidden"></div>
+
+  <div id="previewChapasContainer" class="chapas-preview-list">
+    <div class="card-panel empty-state">
+      <p>Importe uma planilha CSV ou XLS com as peças (ID, Comprimento, Largura, Quantidade, Material) e clique em <strong>Calcular Plano</strong>.</p>
+    </div>
+  </div>
+</section>

@@ -1,7 +1,6 @@
 (function () {
-  // Confira este valor exatamente em: Firebase Console > Configurações do projeto > Geral > Seus apps
   const firebaseConfig = {
-    apiKey: 'AIzaSyDcMepo3cgp2omlYcB7IHpXmeqmt3dDtIE',
+    apiKey: 'AIzaSyDcMepo3cgp2omlYcB7IHpXmeqmt3dDtlE',
     authDomain: 'cs-corte.firebaseapp.com',
     projectId: 'cs-corte',
     storageBucket: 'cs-corte.firebasestorage.app',

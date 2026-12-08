@@ -1,14 +1,11 @@
 (function () {
   const STORAGE_KEY = 'corte_perfil_ui';
   const { auth, db } = window.CorteFirebase || {};
-
   const isLoginPage = window.location.pathname.endsWith('login.html');
 
   function notificar(mensagem, tipo = 'info') {
     if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
       window.CorteUtils.mostrarToast(mensagem, tipo);
-    } else {
-      console.warn(`[${tipo}] ${mensagem}`);
     }
   }
 
@@ -17,16 +14,10 @@
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
       return 'E-mail ou senha inválidos.';
     }
-    if (code === 'auth/invalid-email') {
-      return 'Formato de e-mail inválido.';
-    }
-    if (code === 'auth/operation-not-allowed') {
-      return 'Login por E-mail/senha desativado no Firebase Authentication.';
-    }
-    if (code === 'auth/too-many-requests') {
-      return 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
-    }
-    return 'Falha ao autenticar. Verifique o e-mail, a senha e a configuração no Firebase.';
+    if (code === 'auth/invalid-email') return 'Formato de e-mail inválido.';
+    if (code === 'auth/operation-not-allowed') return 'Login por E-mail/senha desativado no Firebase.';
+    if (code === 'auth/too-many-requests') return 'Muitas tentativas. Aguarde alguns minutos.';
+    return 'Falha ao autenticar. Verifique e-mail e senha.';
   }
 
   function salvarPerfilLocal(perfil) {
@@ -41,33 +32,45 @@
     } catch (e) {}
   }
 
-  async function carregarOuCriarPerfil(user) {
-    if (!db || !user) return null;
-    const ref = db.collection('usuarios').doc(user.uid);
-    const snap = await ref.get();
-
-    if (snap.exists) {
-      const dados = snap.data();
-      return {
-        uid: user.uid,
-        nome: dados.nome || user.displayName || user.email.split('@')[0],
-        email: dados.email || user.email,
-        empresaId: dados.empresaId || user.uid,
-        ehAdmin: Boolean(dados.ehAdmin),
-        modulosNegados: Array.isArray(dados.modulosNegados) ? dados.modulosNegados : []
-      };
-    }
-
-    const novoPerfil = {
-      nome: user.displayName || user.email.split('@')[0],
-      email: user.email,
+  function perfilFallback(user) {
+    const nomeBase = user.displayName || (user.email ? user.email.split('@')[0] : 'Operador');
+    return {
+      uid: user.uid,
+      nome: nomeBase,
+      email: user.email || '',
       empresaId: user.uid,
       ehAdmin: true,
-      modulosNegados: [],
-      criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      modulosNegados: []
     };
-    await ref.set(novoPerfil);
-    return { uid: user.uid, ...novoPerfil };
+  }
+
+  async function carregarOuCriarPerfil(user) {
+    const base = perfilFallback(user);
+    if (!db || !user) return base;
+
+    try {
+      const ref = db.collection('usuarios').doc(user.uid);
+      const snap = await ref.get();
+      if (snap.exists) {
+        const dados = snap.data() || {};
+        return {
+          uid: user.uid,
+          nome: dados.nome || base.nome,
+          email: dados.email || base.email,
+          empresaId: dados.empresaId || user.uid,
+          ehAdmin: dados.ehAdmin !== undefined ? Boolean(dados.ehAdmin) : true,
+          modulosNegados: Array.isArray(dados.modulosNegados) ? dados.modulosNegados : []
+        };
+      }
+      await ref.set({
+        ...base,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      return base;
+    } catch (err) {
+      console.warn('Perfil em modo local/fallback:', err.message);
+      return base;
+    }
   }
 
   function inicializarFormularioLogin() {
@@ -90,7 +93,7 @@
           return;
         }
         if (!auth) {
-          notificar('Firebase Auth não inicializado. Verifique js/firebase-config.js.', 'error');
+          notificar('Firebase Auth não inicializado.', 'error');
           return;
         }
 
@@ -112,13 +115,10 @@
       btnReset.addEventListener('click', async () => {
         const email = document.getElementById('loginEmail')?.value.trim();
         if (!email) {
-          notificar('Digite seu e-mail no campo acima para recuperar a senha.', 'warning');
+          notificar('Digite seu e-mail para recuperar a senha.', 'warning');
           return;
         }
-        if (!auth) {
-          notificar('Firebase Auth não inicializado.', 'error');
-          return;
-        }
+        if (!auth) return;
         try {
           await auth.sendPasswordResetEmail(email);
           notificar('E-mail de recuperação enviado.', 'success');
@@ -135,7 +135,9 @@
       btnSair.dataset.bound = 'true';
       btnSair.addEventListener('click', async () => {
         limparPerfilLocal();
-        if (auth) await auth.signOut();
+        if (auth) {
+          try { await auth.signOut(); } catch (e) {}
+        }
         window.location.replace('login.html');
       });
     }
@@ -166,17 +168,11 @@
         return;
       }
 
-      try {
-        const perfil = await carregarOuCriarPerfil(user);
-        if (perfil) {
-          salvarPerfilLocal(perfil);
-          const elNome = document.getElementById('userNameDisplay');
-          if (elNome) elNome.textContent = perfil.nome;
-          if (window.AntiFlicker) window.AntiFlicker.reveal(perfil);
-        }
-      } catch (err) {
-        if (window.AntiFlicker) window.AntiFlicker.reveal();
-      }
+      const perfil = await carregarOuCriarPerfil(user);
+      salvarPerfilLocal(perfil);
+      const elNome = document.getElementById('userNameDisplay');
+      if (elNome) elNome.textContent = perfil.nome;
+      if (window.AntiFlicker) window.AntiFlicker.reveal(perfil);
     });
   });
 
@@ -184,7 +180,9 @@
     getPerfilAtivo: () => window.CorteFirebase.getPerfilCache(),
     sair: async () => {
       limparPerfilLocal();
-      if (auth) await auth.signOut();
+      if (auth) {
+        try { await auth.signOut(); } catch (e) {}
+      }
       window.location.replace('login.html');
     }
   };

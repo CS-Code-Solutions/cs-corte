@@ -1,8 +1,8 @@
-
 (function () {
   const ROTAS_VALIDAS = ['plano-corte', 'materiais', 'configuracoes', 'historico'];
   const listenersAtivos = [];
   let rotaAtual = 'plano-corte';
+  let carregandoRota = false;
 
   function registrarListener(fn) {
     if (typeof fn === 'function') {
@@ -41,43 +41,61 @@
     };
     const fn = mapa[rota];
     if (typeof fn === 'function') {
-      fn();
+      try {
+        fn();
+      } catch (err) {
+        console.error(`Erro ao iniciar módulo ${rota}:`, err);
+      }
     }
   }
 
   async function navegarPara(rotaSolicitada) {
     const rota = ROTAS_VALIDAS.includes(rotaSolicitada) ? rotaSolicitada : 'plano-corte';
     const container = document.getElementById('app-content');
-    if (!container) return;
+    if (!container || carregandoRota) return;
 
+    carregandoRota = true;
     limparListeners();
     rotaAtual = rota;
     sincronizarAbas(rota);
 
-    container.innerHTML = `<div class="card-panel">${window.CorteUtils.renderSkeletonLinhas(4)}</div>`;
+    const utils = window.CorteUtils || {};
+    if (typeof utils.renderSkeletonLinhas === 'function') {
+      container.innerHTML = `<div class="card-panel">${utils.renderSkeletonLinhas(3)}</div>`;
+    }
 
     try {
-      const resp = await fetch(`pages/${rota}.html?v=1`, { cache: 'no-store' });
+      const resp = await fetch(`pages/${rota}.html?v=3`, { cache: 'no-store' });
       if (!resp.ok) {
-        throw new Error(`Falha ao carregar ${rota} (${resp.status})`);
+        throw new Error(`Arquivo pages/${rota}.html não encontrado (${resp.status}).`);
       }
       const htmlFragmento = await resp.text();
       container.innerHTML = htmlFragmento;
-      window.CorteUtils.atualizarIcones();
+      if (typeof utils.atualizarIcones === 'function') {
+        utils.atualizarIcones();
+      }
       dispararInitDaRota(rota);
     } catch (err) {
+      const msg = utils.escaparHTML ? utils.escaparHTML(err.message) : err.message;
       container.innerHTML = `
         <div class="card-panel">
-          <h2>Não foi possível carregar a aba</h2>
-          <p>${window.CorteUtils.escaparHTML(err.message || 'Erro de conexão.')}</p>
+          <h2>Não foi possível abrir a aba</h2>
+          <p>${msg}</p>
           <button type="button" class="btn-secondary" id="btnTentarNovamenteRota">Tentar novamente</button>
         </div>
       `;
       const btnRetry = document.getElementById('btnTentarNovamenteRota');
       if (btnRetry) {
-        btnRetry.addEventListener('click', () => navegarPara(rota));
+        btnRetry.addEventListener('click', () => {
+          carregandoRota = false;
+          navegarPara(rota);
+        });
       }
-      window.CorteUtils.mostrarToast('Erro ao carregar tela.', 'error');
+      if (typeof utils.mostrarToast === 'function') {
+        utils.mostrarToast('Erro ao carregar tela.', 'error');
+      }
+    } finally {
+      carregandoRota = false;
     }
   }
 

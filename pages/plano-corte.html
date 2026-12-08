@@ -2,18 +2,18 @@
   <div class="section-header">
     <div>
       <h1>Plano de Corte — Serra Circular</h1>
-      <p class="text-muted">Importe CSV ou XLS, escolha o sentido da chapa e a espessura, e exporte em PTX.</p>
+      <p class="text-muted">Junte um ou mais arquivos (.CSV, .XLS, .XLSX) com a mesma configuração de chapa para reduzir sobras e o tempo de corte.</p>
     </div>
     <div class="header-actions">
-      <span class="badge-info" id="badgeResumoConfig">Chapa: 15 mm | Serra: 3,5 mm</span>
+      <span class="badge-info" id="badgeResumoConfig">Chapa: 15 mm | Serra: 3,5 mm | Padrão</span>
     </div>
   </div>
 
   <div class="card-panel">
     <div class="grid-form-4">
       <div class="field-group">
-        <label for="tituloProjetoCorte">Nome do Projeto / Lote</label>
-        <input type="text" id="tituloProjetoCorte" placeholder="Ex.: Cozinha Cliente Silva" maxlength="80" />
+        <label for="tituloProjetoCorte">Nome do Projeto / Lote Consolidado</label>
+        <input type="text" id="tituloProjetoCorte" placeholder="Ex.: Lote Manhã — Branco 15mm" maxlength="80" />
       </div>
 
       <div class="field-group">
@@ -44,14 +44,17 @@
       </div>
 
       <div class="field-group">
-        <label for="inputArquivoPecas">Arquivo de Peças (.CSV, .XLS, .XLSX)</label>
+        <label for="inputArquivoPecas">Adicionar Arquivos de Peças (.CSV, .XLS, .XLSX)</label>
         <input
           type="file"
           id="inputArquivoPecas"
+          multiple
           accept=".csv,.xls,.xlsx,.txt,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain"
         />
       </div>
     </div>
+
+    <div id="listaArquivosCarregados" class="arquivos-lote-box hidden"></div>
 
     <div class="form-footer-actions field-actions-bottom">
       <button type="button" class="btn-primary" id="btnCalcularPlano">
@@ -59,7 +62,11 @@
           <path d="M12 2l2.2 2.4 3.2-.6.6 3.2L20.4 9l-1.4 3 1.4 3-2.4 2-.6 3.2-3.2-.6L12 22l-2.2-2.4-3.2.6-.6-3.2L3.6 15l1.4-3-1.4-3 2.4-2 .6-3.2 3.2.6L12 2z" />
           <circle cx="12" cy="12" r="3" />
         </svg>
-        <span>Calcular Plano</span>
+        <span>Calcular / Consolidar</span>
+      </button>
+
+      <button type="button" class="btn-secondary" id="btnLimparArquivos">
+        <span>Limpar Arquivos</span>
       </button>
 
       <button type="button" class="btn-secondary" id="btnExportarPTX" disabled>
@@ -88,7 +95,7 @@
 
   <div id="previewChapasContainer" class="chapas-preview-list">
     <div class="card-panel empty-state">
-      <p>Escolha o <strong>Sentido da Chapa</strong> e a <strong>Espessura</strong>, importe o ficheiro CSV ou XLS e clique em <strong>Calcular Plano</strong>.</p>
+      <p>Selecione um ou mais arquivos <strong>CSV/XLS</strong> com a mesma configuração de chapa para consolidar as peças nas mesmas chapas e minimizar retalhos.</p>
     </div>
   </div>
 </section>

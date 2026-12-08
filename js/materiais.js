@@ -43,14 +43,18 @@
 
   function normalizarMaterial(id, raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const esp = Number(src.espessura ?? src.espessuraChapa ?? 15);
-    const comp = Number(src.comprimentoChapa ?? src.comprimento ?? 2750);
-    const larg = Number(src.larguraChapa ?? src.largura ?? 1850);
+    const esp = Number(src.espessuraMm ?? src.espessura ?? src.espessuraChapa ?? 15);
+    const comp = Number(src.comprimentoChapaPadraoMm ?? src.comprimentoChapa ?? src.comprimento ?? 2750);
+    const larg = Number(src.larguraChapaPadraoMm ?? src.larguraChapa ?? src.largura ?? 1850);
+    const codigo = String(src.codigoMaterial ?? src.codigo ?? '').trim();
+
     return {
       id: String(id || src.id || `mat_${Date.now()}`),
       empresaId: src.empresaId || obterEmpresaId(),
-      codigo: String(src.codigo || '').trim(),
+      codigoMaterial: codigo,
+      codigo,
       nome: String(src.nome || src.material || '').trim(),
+      espessuraMm: Number.isFinite(esp) && esp > 0 ? esp : 15,
       espessura: Number.isFinite(esp) && esp > 0 ? esp : 15,
       comprimentoChapa: Number.isFinite(comp) && comp >= 200 ? comp : 2750,
       larguraChapa: Number.isFinite(larg) && larg >= 200 ? larg : 1850,
@@ -70,7 +74,7 @@
       if (m.ativo === false) return false;
       if (!termo) return true;
       return (
-        m.codigo.toLowerCase().includes(termo) ||
+        (m.codigoMaterial || m.codigo || '').toLowerCase().includes(termo) ||
         m.nome.toLowerCase().includes(termo)
       );
     });
@@ -88,9 +92,9 @@
       .map(
         (m) => `
         <tr>
-          <td>${escapar(m.codigo || '—')}</td>
+          <td>${escapar(m.codigoMaterial || m.codigo || '—')}</td>
           <td><strong>${escapar(m.nome)}</strong></td>
-          <td>${m.espessura} mm</td>
+          <td>${m.espessuraMm} mm</td>
           <td>${m.comprimentoChapa} × ${m.larguraChapa} mm</td>
           <td class="actions-cell">
             <button type="button" class="btn-secondary btn-sm" data-acao="editar" data-id="${escapar(m.id)}">Editar</button>
@@ -133,9 +137,9 @@
     const btnCancelar = document.getElementById('btnCancelarEdicaoMaterial');
 
     if (editId) editId.value = mat.id;
-    if (codigo) codigo.value = mat.codigo;
+    if (codigo) codigo.value = mat.codigoMaterial || mat.codigo || '';
     if (nome) nome.value = mat.nome;
-    if (esp) esp.value = mat.espessura;
+    if (esp) esp.value = mat.espessuraMm;
     if (comp) comp.value = mat.comprimentoChapa;
     if (larg) larg.value = mat.larguraChapa;
     if (btnSalvar) btnSalvar.innerHTML = '<span>Salvar Alterações</span>';
@@ -174,9 +178,9 @@
 
     const btnSalvar = document.getElementById('btnSalvarMaterial');
     const editId = String(document.getElementById('matEditId')?.value || '').trim();
-    const codigo = String(document.getElementById('matCodigo')?.value || '').trim();
+    const codigoMaterial = String(document.getElementById('matCodigo')?.value || '').trim();
     const nome = String(document.getElementById('matNome')?.value || '').trim();
-    const espessura = Number(document.getElementById('matEspessura')?.value || 0);
+    const espessuraMm = Number(document.getElementById('matEspessura')?.value || 0);
     const comprimentoChapa = Number(document.getElementById('matComprimento')?.value || 2750);
     const larguraChapa = Number(document.getElementById('matLargura')?.value || 1850);
 
@@ -184,19 +188,19 @@
       notificar('Informe o nome do material.', 'warning');
       return;
     }
-    if (!Number.isFinite(espessura) || espessura <= 0) {
+    if (!Number.isFinite(espessuraMm) || espessuraMm <= 0) {
       notificar('Informe uma espessura válida (mm).', 'warning');
       return;
     }
 
     const empresaId = obterEmpresaId();
-    const payload = {
+    const firestorePayload = {
       empresaId,
-      codigo,
+      codigoMaterial,
       nome,
-      espessura,
-      comprimentoChapa: Number.isFinite(comprimentoChapa) && comprimentoChapa >= 200 ? comprimentoChapa : 2750,
-      larguraChapa: Number.isFinite(larguraChapa) && larguraChapa >= 200 ? larguraChapa : 1850,
+      espessuraMm,
+      comprimentoChapaPadraoMm: Number.isFinite(comprimentoChapa) && comprimentoChapa >= 200 ? comprimentoChapa : 2750,
+      larguraChapaPadraoMm: Number.isFinite(larguraChapa) && larguraChapa >= 200 ? larguraChapa : 1850,
       ativo: true
     };
 
@@ -211,7 +215,7 @@
           if (editId && !editId.startsWith('local_')) {
             await db.collection('materiais').doc(editId).set(
               {
-                ...payload,
+                ...firestorePayload,
                 atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
               },
               { merge: true }
@@ -219,7 +223,7 @@
             idFinal = editId;
           } else {
             const docRef = await db.collection('materiais').add({
-              ...payload,
+              ...firestorePayload,
               criadoEm: firebase.firestore.FieldValue.serverTimestamp()
             });
             idFinal = docRef.id;
@@ -230,7 +234,12 @@
         }
       }
 
-      const itemSalvo = normalizarMaterial(idFinal, payload);
+      const itemSalvo = normalizarMaterial(idFinal, {
+        ...firestorePayload,
+        comprimentoChapa: firestorePayload.comprimentoChapaPadraoMm,
+        larguraChapa: firestorePayload.larguraChapaPadraoMm
+      });
+
       const idxExistente = listaMateriais.findIndex((m) => m.id === editId || m.id === idFinal);
       if (idxExistente >= 0) {
         listaMateriais[idxExistente] = itemSalvo;

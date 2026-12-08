@@ -65,7 +65,7 @@
     }
 
     try {
-      const resp = await fetch(`pages/${rota}.html?v=5`, { cache: 'no-store' });
+      const resp = await fetch(`pages/${rota}.html?v=7`, { cache: 'no-store' });
       if (!resp.ok) {
         throw new Error(`Arquivo pages/${rota}.html não encontrado (${resp.status}).`);
       }

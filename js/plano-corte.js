@@ -3,8 +3,9 @@
   const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
 
   let ultimoPlanoCalculado = null;
+  let indiceAlternativaAtual = 0;
   let materiaisCadastrados = [];
-  let loteArquivos = []; // { nome, totalPecas, pecasValidas, pecasInvalidas }
+  let loteArquivos = [];
   let timerRecalculo = null;
 
   function notificar(msg, tipo = 'info') {
@@ -241,6 +242,54 @@
     `;
   }
 
+  function obterAlternativaAtiva(plano) {
+    if (!plano) return null;
+    const alts = Array.isArray(plano.alternativas) ? plano.alternativas : [];
+    if (alts.length === 0) return plano;
+    const idx = Math.max(0, Math.min(indiceAlternativaAtual, alts.length - 1));
+    return alts[idx];
+  }
+
+  function aplicarAlternativaNoPlano(plano, alt) {
+    if (!plano || !alt) return plano;
+    return {
+      ...plano,
+      totalChapas: alt.totalChapas,
+      totalPecasAlocadas: alt.totalPecasAlocadas,
+      aproveitamentoMedio: alt.aproveitamentoMedio,
+      grupos: alt.grupos
+    };
+  }
+
+  function renderizarPaginadorAlternativas(plano) {
+    const box = document.getElementById('paginadorAlternativasContainer');
+    if (!box) return;
+
+    const alts = Array.isArray(plano?.alternativas) ? plano.alternativas : [];
+    if (alts.length <= 1) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+
+    const atual = obterAlternativaAtiva(plano);
+    const maiorRetalhoCm2 = ((atual.maiorRetalhoArea || 0) / 100).toFixed(0);
+
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="paginador-inner">
+        <div>
+          <strong>Alternativa ${indiceAlternativaAtual + 1} de ${alts.length}</strong>
+          <span class="text-muted"> — Mesmo total de chapas (${atual.totalChapas}), maior retalho ~${maiorRetalhoCm2} cm² (${escapar(atual.label || '')})</span>
+        </div>
+        <div class="paginador-controles">
+          <button type="button" class="btn-secondary btn-sm" id="btnAltAnterior" ${indiceAlternativaAtual <= 0 ? 'disabled' : ''}>Anterior</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnAltProxima" ${indiceAlternativaAtual >= alts.length - 1 ? 'disabled' : ''}>Próxima</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderizarResumo(plano) {
     const container = document.getElementById('resumoPlanoContainer');
     if (!container) return;
@@ -310,17 +359,33 @@
       .map((grupo) => {
         const cardsChapas = (grupo.chapas || [])
           .map((chapa, idx) => {
-            const rects = (chapa.pecas || [])
+            const rectsPecas = (chapa.pecas || [])
               .map((peca) => {
                 const fill = peca.rotacionada ? '#dbeafe' : '#e0e7ff';
                 const stroke = '#1e40af';
+                const texto = peca.rotulo ? `${peca.rotulo} · ${peca.id}` : peca.id;
                 return `
                   <g>
                     <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${fill}" stroke="${stroke}" stroke-width="4" />
-                    <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="48" fill="#141b24" font-family="sans-serif">${escapar(peca.id)}</text>
+                    <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="44" fill="#141b24" font-family="sans-serif">${escapar(texto)}</text>
                   </g>
                 `;
               })
+              .join('');
+
+            const rectsRetalhos = (chapa.retalhos || [])
+              .map(
+                (ret) => `
+                  <g>
+                    <rect x="${ret.x}" y="${ret.y}" width="${ret.largura}" height="${ret.comprimento}" fill="#fef3c7" stroke="#b45309" stroke-width="4" stroke-dasharray="18 10" />
+                    <text x="${ret.x + ret.largura / 2}" y="${ret.y + ret.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="38" fill="#92400e" font-family="sans-serif">${escapar(ret.id)}</text>
+                  </g>
+                `
+              )
+              .join('');
+
+            const passosHtml = (chapa.sequenciaCortes || [])
+              .map((passo, pIdx) => `<li><strong>${pIdx + 1}.</strong> ${escapar(passo)}</li>`)
               .join('');
 
             return `
@@ -332,9 +397,20 @@
                 <div class="chapa-svg-wrapper">
                   <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
                     <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
-                    ${rects}
+                    ${rectsPecas}
+                    ${rectsRetalhos}
                   </svg>
                 </div>
+                ${
+                  passosHtml
+                    ? `
+                  <div class="sequencia-cortes-box">
+                    <h3>Sequência de Cortes — Chapa ${idx + 1}</h3>
+                    <ol class="sequencia-cortes-lista">${passosHtml}</ol>
+                  </div>
+                `
+                    : ''
+                }
               </div>
             `;
           })
@@ -366,7 +442,9 @@
 
     if (loteArquivos.length === 0) {
       ultimoPlanoCalculado = null;
+      indiceAlternativaAtual = 0;
       renderizarAlertas([]);
+      renderizarPaginadorAlternativas(null);
       renderizarResumo(null);
       renderizarChapas(null);
       const btnPtx = document.getElementById('btnExportarPTX');
@@ -399,7 +477,7 @@
         : `Lote (${loteArquivos.length} arquivos)`;
     const titulo = tituloInput || tituloPadrao;
 
-    const plano = window.CorteEngine.gerarPlanoCorte({
+    const resultadoBase = window.CorteEngine.gerarPlanoCorte({
       titulo,
       pecas: todasValidas,
       configuracao: {
@@ -410,6 +488,10 @@
         margemRefilo: cfgBase.margemRefilo
       }
     });
+
+    indiceAlternativaAtual = 0;
+    const altInicial = obterAlternativaAtiva(resultadoBase);
+    const plano = aplicarAlternativaNoPlano(resultadoBase, altInicial);
 
     plano.configuracao = {
       ...plano.configuracao,
@@ -422,8 +504,9 @@
 
     ultimoPlanoCalculado = plano;
     renderizarAlertas(todasInvalidas);
-    renderizarResumo(plano);
-    renderizarChapas(plano);
+    renderizarPaginadorAlternativas(ultimoPlanoCalculado);
+    renderizarResumo(ultimoPlanoCalculado);
+    renderizarChapas(ultimoPlanoCalculado);
 
     const temChapas = plano && plano.totalChapas > 0;
     const btnPtx = document.getElementById('btnExportarPTX');
@@ -439,6 +522,23 @@
         'success'
       );
     }
+  }
+
+  function trocarAlternativa(delta) {
+    if (!ultimoPlanoCalculado || !Array.isArray(ultimoPlanoCalculado.alternativas)) return;
+    const total = ultimoPlanoCalculado.alternativas.length;
+    if (total <= 1) return;
+
+    const novoIndice = Math.max(0, Math.min(total - 1, indiceAlternativaAtual + delta));
+    if (novoIndice === indiceAlternativaAtual) return;
+
+    indiceAlternativaAtual = novoIndice;
+    const alt = ultimoPlanoCalculado.alternativas[indiceAlternativaAtual];
+    ultimoPlanoCalculado = aplicarAlternativaNoPlano(ultimoPlanoCalculado, alt);
+
+    renderizarPaginadorAlternativas(ultimoPlanoCalculado);
+    renderizarResumo(ultimoPlanoCalculado);
+    renderizarChapas(ultimoPlanoCalculado);
   }
 
   function agendarRecalculo(delayMs = 180) {
@@ -489,7 +589,6 @@
       }
     }
 
-    // Limpa o input para permitir selecionar o mesmo arquivo novamente se necessário
     const inputArquivo = document.getElementById('inputArquivoPecas');
     if (inputArquivo) inputArquivo.value = '';
 
@@ -553,6 +652,7 @@
 
   function initPlanoCorte() {
     ultimoPlanoCalculado = null;
+    indiceAlternativaAtual = 0;
     loteArquivos = [];
 
     const btnCalc = document.getElementById('btnCalcularPlano');
@@ -564,6 +664,7 @@
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     const selectSentido = document.getElementById('sentidoChapaOtimizacao');
     const listaBox = document.getElementById('listaArquivosCarregados');
+    const paginadorBox = document.getElementById('paginadorAlternativasContainer');
 
     if (btnCalc) {
       btnCalc.addEventListener('click', () => consolidarERecalcular(true));
@@ -593,6 +694,16 @@
           loteArquivos.splice(idx, 1);
           renderizarListaArquivos();
           consolidarERecalcular(false);
+        }
+      });
+    }
+
+    if (paginadorBox) {
+      paginadorBox.addEventListener('click', (e) => {
+        if (e.target.closest('#btnAltAnterior')) {
+          trocarAlternativa(-1);
+        } else if (e.target.closest('#btnAltProxima')) {
+          trocarAlternativa(1);
         }
       });
     }

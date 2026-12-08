@@ -487,6 +487,13 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.chapa-body-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 1.35fr) minmax(280px, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
 .chapa-svg-wrapper {
   overflow-x: auto;
   background: var(--bg-surface);
@@ -504,7 +511,6 @@ button:disabled {
 
 /* Sequência de Cortes por Chapa */
 .sequencia-cortes-box {
-  margin-top: 0.9rem;
   padding: 0.9rem 1rem;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
@@ -710,6 +716,12 @@ button:disabled {
 /* Navegação Mobile */
 .nav-mobile {
   display: none;
+}
+
+@media (max-width: 960px) {
+  .chapa-body-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 768px) {

@@ -1,1 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function dadosUsuario() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function pertenceEmpresa(empresaId) {
+      return autenticado() && dadosUsuario().empresaId == empresaId;
+    }
+
+    match /usuarios/{uid} {
+      allow read: if autenticado() && request.auth.uid == uid;
+      allow create, update: if autenticado()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasAll(['nome', 'email', 'empresaId'])
+        && request.resource.data.nome is string
+        && request.resource.data.email is string
+        && request.resource.data.empresaId is string;
+    }
+
+    match /materiais/{matId} {
+      allow read: if pertenceEmpresa(resource.data.empresaId);
+      allow create: if pertenceEmpresa(request.resource.data.empresaId)
+        && request.resource.data.codigoMaterial is string
+        && request.resource.data.nome is string
+        && request.resource.data.espessuraMm is number
+        && request.resource.data.espessuraMm > 0;
+      allow update: if pertenceEmpresa(resource.data.empresaId)
+        && pertenceEmpresa(request.resource.data.empresaId)
+        && request.resource.data.espessuraMm is number
+        && request.resource.data.espessuraMm > 0;
+      allow delete: if pertenceEmpresa(resource.data.empresaId);
+    }
+
+    match /configuracoes/{empresaId} {
+      allow read: if pertenceEmpresa(empresaId);
+      allow create, update: if pertenceEmpresa(empresaId)
+        && request.resource.data.espessuraPadraoMm is number
+        && request.resource.data.serraKerfMm is number
+        && request.resource.data.larguraChapaPadraoMm is number
+        && request.resource.data.comprimentoChapaPadraoMm is number;
+    }
+
+    match /historico_planos/{planoId} {
+      allow read: if pertenceEmpresa(resource.data.empresaId);
+      allow create: if pertenceEmpresa(request.resource.data.empresaId)
+        && request.resource.data.titulo is string
+        && request.resource.data.totalChapas is number;
+      allow delete: if pertenceEmpresa(resource.data.empresaId);
+    }
+  }
+}
 

@@ -236,9 +236,13 @@
         linhas.push(`CHAPA ${idx + 1}: L=${chapa.largura} C=${chapa.comprimento} E=${chapa.espessuraChapa}`);
         (chapa.pecas || []).forEach((peca) => {
           const rot = peca.rotacionada ? 'ROT=1' : 'ROT=0';
+          const tag = peca.rotulo ? `TAG=${peca.rotulo} ` : '';
           linhas.push(
-            `PECA ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}`
+            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}`
           );
+        });
+        (chapa.sequenciaCortes || []).forEach((passo, pIdx) => {
+          linhas.push(`; PASSO ${pIdx + 1} (CHAPA ${idx + 1}): ${passo}`);
         });
       });
       linhas.push('');

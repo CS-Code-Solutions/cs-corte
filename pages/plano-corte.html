@@ -2,52 +2,71 @@
   <div class="section-header">
     <div>
       <h1>Plano de Corte — Serra Circular</h1>
-      <p class="text-muted">Importe CSV ou XLS, agrupe por material com a espessura configurada e exporte em PTX.</p>
+      <p class="text-muted">Importe CSV ou XLS, ajuste a espessura da chapa (ou puxe do material selecionado) e exporte em PTX.</p>
     </div>
     <div class="header-actions">
-      <span class="badge-info" id="badgeResumoConfig">Espessura: 15 mm | Serra: 3,5 mm</span>
+      <span class="badge-info" id="badgeResumoConfig">Chapa: 15 mm | Serra: 3,5 mm</span>
     </div>
   </div>
 
   <div class="card-panel">
-    <div class="grid-form-3">
+    <div class="grid-form-4">
       <div class="field-group">
         <label for="tituloProjetoCorte">Nome do Projeto / Lote</label>
         <input type="text" id="tituloProjetoCorte" placeholder="Ex.: Cozinha Cliente Silva" maxlength="80" />
       </div>
 
       <div class="field-group">
+        <label for="selectMaterialOtimizacao">Material Cadastrado (Puxar Espessura)</label>
+        <select id="selectMaterialOtimizacao">
+          <option value="">Ajuste manual / Automático por linha</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="espessuraChapaOtimizacao">Espessura da Chapa (mm)</label>
+        <input
+          type="number"
+          id="espessuraChapaOtimizacao"
+          step="0.5"
+          min="1"
+          max="60"
+          value="15"
+        />
+      </div>
+
+      <div class="field-group">
         <label for="inputArquivoPecas">Arquivo de Peças (.CSV, .XLS, .XLSX)</label>
         <input type="file" id="inputArquivoPecas" accept=".csv,.xls,.xlsx" />
       </div>
+    </div>
 
-      <div class="field-group field-actions-bottom">
-        <button type="button" class="btn-primary" id="btnCalcularPlano">
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 2l2.2 2.4 3.2-.6.6 3.2L20.4 9l-1.4 3 1.4 3-2.4 2-.6 3.2-3.2-.6L12 22l-2.2-2.4-3.2.6-.6-3.2L3.6 15l1.4-3-1.4-3 2.4-2 .6-3.2 3.2.6L12 2z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-          <span>Calcular Plano</span>
-        </button>
+    <div class="form-footer-actions field-actions-bottom">
+      <button type="button" class="btn-primary" id="btnCalcularPlano">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2l2.2 2.4 3.2-.6.6 3.2L20.4 9l-1.4 3 1.4 3-2.4 2-.6 3.2-3.2-.6L12 22l-2.2-2.4-3.2.6-.6-3.2L3.6 15l1.4-3-1.4-3 2.4-2 .6-3.2 3.2.6L12 2z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span>Calcular Plano</span>
+      </button>
 
-        <button type="button" class="btn-secondary" id="btnExportarPTX" disabled>
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
-          <span>Exportar .PTX</span>
-        </button>
+      <button type="button" class="btn-secondary" id="btnExportarPTX" disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>Exportar .PTX</span>
+      </button>
 
-        <button type="button" class="btn-secondary" id="btnSalvarHistorico" disabled>
-          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-            <polyline points="17 21 17 13 7 13 7 21" />
-            <polyline points="7 3 7 8 15 8" />
-          </svg>
-          <span>Salvar no Histórico</span>
-        </button>
-      </div>
+      <button type="button" class="btn-secondary" id="btnSalvarHistorico" disabled>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+          <polyline points="17 21 17 13 7 13 7 21" />
+          <polyline points="7 3 7 8 15 8" />
+        </svg>
+        <span>Salvar no Histórico</span>
+      </button>
     </div>
   </div>
 
@@ -57,7 +76,7 @@
 
   <div id="previewChapasContainer" class="chapas-preview-list">
     <div class="card-panel empty-state">
-      <p>Importe uma planilha CSV ou XLS com as peças (ID, Comprimento, Largura, Quantidade, Material) e clique em <strong>Calcular Plano</strong>.</p>
+      <p>Selecione ou ajuste a <strong>Espessura da Chapa</strong>, importe uma planilha CSV ou XLS com as peças (ID, Comprimento, Largura, Quantidade, Material) e clique em <strong>Calcular Plano</strong>.</p>
     </div>
   </div>
 </section>

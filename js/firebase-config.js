@@ -1,13 +1,11 @@
-
 (function () {
-  // Substitua pelos dados públicos do seu Web App no Console do Firebase
   const firebaseConfig = {
-    apiKey: 'SUA_API_KEY_PUBLICA_FIREBASE',
-    authDomain: 'seu-projeto.firebaseapp.com',
-    projectId: 'seu-projeto',
-    storageBucket: 'seu-projeto.appspot.com',
-    messagingSenderId: '000000000000',
-    appId: '1:000000000000:web:000000000000'
+    apiKey: 'AIzaSyDcMepo3cgp2omlYcB7IHpXmeqmt3dDtIE',
+    authDomain: 'cs-corte.firebaseapp.com',
+    projectId: 'cs-corte',
+    storageBucket: 'cs-corte.firebasestorage.app',
+    messagingSenderId: '14698706287',
+    appId: '1:14698706287:web:55df241835d8496d23249a'
   };
 
   if (window.firebase && !firebase.apps.length) {

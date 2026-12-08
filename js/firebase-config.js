@@ -1,4 +1,5 @@
 (function () {
+  // Confira este valor exatamente em: Firebase Console > Configurações do projeto > Geral > Seus apps
   const firebaseConfig = {
     apiKey: 'AIzaSyDcMepo3cgp2omlYcB7IHpXmeqmt3dDtIE',
     authDomain: 'cs-corte.firebaseapp.com',

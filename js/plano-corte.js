@@ -177,20 +177,26 @@
     return espInput > 0 ? espInput : 15;
   }
 
+  function obterSentidoChapaAtivo() {
+    const selectSentido = document.getElementById('sentidoChapaOtimizacao');
+    return selectSentido && selectSentido.value === 'comprido' ? 'comprido' : 'padrao';
+  }
+
   function atualizarBadgeResumo(cfgBase) {
     const badge = document.getElementById('badgeResumoConfig');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     if (!badge) return;
     const espChapa = Number(inputEsp?.value || cfgBase?.espessuraPadraoMm || 15);
     const espSerra = Number(cfgBase?.serraKerfMm ?? 3.5);
-    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm`;
+    const sentidoLabel = obterSentidoChapaAtivo() === 'comprido' ? 'Ao Comprido' : 'Padrão';
+    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}`;
   }
 
   function renderizarResumo(plano) {
     const container = document.getElementById('resumoPlanoContainer');
     if (!container) return;
 
-    if (!plano || !plano.chapas && (!plano.grupos || plano.grupos.length === 0)) {
+    if (!plano || (!plano.chapas && (!plano.grupos || plano.grupos.length === 0))) {
       container.classList.add('hidden');
       container.innerHTML = '';
       return;
@@ -321,6 +327,7 @@
 
     try {
       const cfgBase = await obterConfiguracaoBase();
+      const sentidoChapa = obterSentidoChapaAtivo();
       const leitura = await window.CorteArquivos.lerArquivoPecas(arquivo);
 
       const pecasEnriquecidas = (leitura.pecasValidas || []).map((p) => ({
@@ -339,6 +346,7 @@
           espessuraSerra: cfgBase.serraKerfMm,
           comprimentoChapa: cfgBase.comprimentoChapaPadraoMm,
           larguraChapa: cfgBase.larguraChapaPadraoMm,
+          sentidoChapa,
           margemRefilo: cfgBase.margemRefilo
         }
       });
@@ -347,7 +355,8 @@
         ...plano.configuracao,
         serraKerfMm: cfgBase.serraKerfMm,
         comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
-        larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm
+        larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm,
+        sentidoChapa
       };
 
       ultimoPlanoCalculado = plano;
@@ -422,6 +431,7 @@
     const btnHist = document.getElementById('btnSalvarHistorico');
     const selectMat = document.getElementById('selectMaterialOtimizacao');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
+    const selectSentido = document.getElementById('sentidoChapaOtimizacao');
 
     if (btnCalc) btnCalc.addEventListener('click', executarCalculo);
     if (btnPtx) btnPtx.addEventListener('click', exportarPTX);
@@ -441,6 +451,13 @@
 
     if (inputEsp) {
       inputEsp.addEventListener('input', async () => {
+        const cfgBase = await obterConfiguracaoBase();
+        atualizarBadgeResumo(cfgBase);
+      });
+    }
+
+    if (selectSentido) {
+      selectSentido.addEventListener('change', async () => {
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
       });

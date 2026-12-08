@@ -1,265 +1,175 @@
 (function () {
-  /**
-   * Motor de corte guilhotinado (serra circular) com agrupamento por material,
-   * desconto de serra (kerf), refilo, veio da madeira e espessura configurável.
-   */
-  function calcularPlanoDeCorte(pecasEntrada, opcoes = {}) {
-    const cfgBase = window.CorteFirebase ? window.CorteFirebase.getConfigCache() : {};
-    const config = {
-      espessuraPadraoMm: Number(opcoes.espessuraPadraoMm ?? cfgBase.espessuraPadraoMm ?? 15),
-      serraKerfMm: Number(opcoes.serraKerfMm ?? cfgBase.serraKerfMm ?? 3.5),
-      refiloMm: Number(opcoes.refiloMm ?? cfgBase.refiloMm ?? 5),
-      larguraChapaPadraoMm: Number(opcoes.larguraChapaPadraoMm ?? cfgBase.larguraChapaPadraoMm ?? 1850),
-      comprimentoChapaPadraoMm: Number(opcoes.comprimentoChapaPadraoMm ?? cfgBase.comprimentoChapaPadraoMm ?? 2750),
-      sobraMinimaMm: Number(opcoes.sobraMinimaMm ?? cfgBase.sobraMinimaMm ?? 300),
-      materiaisCadastrados: Array.isArray(opcoes.materiaisCadastrados) ? opcoes.materiaisCadastrados : []
-    };
+  function gerarPlanoCorte({ titulo = 'Plano de Corte', pecas = [], configuracao = {} }) {
+    const serra = Number(configuracao.espessuraSerra) > 0 ? Number(configuracao.espessuraSerra) : 3.5;
+    const compPadrao = Number(configuracao.comprimentoChapa) >= 200 ? Number(configuracao.comprimentoChapa) : 2750;
+    const largPadrao = Number(configuracao.larguraChapa) >= 200 ? Number(configuracao.larguraChapa) : 1850;
+    const refilo = Number(configuracao.margemRefilo) >= 0 ? Number(configuracao.margemRefilo) : 10;
 
-    const gruposPorMaterial = new Map();
-    const pecasInvalidas = [];
+    const compUtil = Math.max(100, compPadrao - refilo * 2);
+    const largUtil = Math.max(100, largPadrao - refilo * 2);
 
-    pecasEntrada.forEach((item, idx) => {
-      const materialKey = String(item.material || 'PADRAO').trim().toUpperCase();
-      const matCadastro = config.materiaisCadastrados.find(
-        (m) =>
-          String(m.codigoMaterial || '').toUpperCase() === materialKey ||
-          String(m.nome || '').toUpperCase() === materialKey
-      );
+    const porGrupo = new Map();
 
-      const larguraChapa = Number(matCadastro?.larguraChapaMm || config.larguraChapaPadraoMm);
-      const comprimentoChapa = Number(matCadastro?.comprimentoChapaMm || config.comprimentoChapaPadraoMm);
-      const espessuraFinal = Number(config.espessuraPadraoMm || matCadastro?.espessuraMm || 15);
+    pecas.forEach((peca) => {
+      const material = String(peca.material || 'MDF').trim() || 'MDF';
+      const espChapa = Number(peca.espessuraChapa) > 0 ? Number(peca.espessuraChapa) : 15;
+      const chave = `${material.toLowerCase()}__${espChapa}`;
 
-      const larguraUtil = Math.max(0, larguraChapa - config.refiloMm * 2);
-      const comprimentoUtil = Math.max(0, comprimentoChapa - config.refiloMm * 2);
-
-      const qtd = Math.max(1, Math.floor(Number(item.quantidade || 1)));
-      const largPeca = Number(item.largura || 0);
-      const compPeca = Number(item.comprimento || 0);
-      const veioObrigatorio = Boolean(item.veioObrigatorio);
-
-      if (largPeca <= 0 || compPeca <= 0) {
-        pecasInvalidas.push({ ...item, motivo: 'Dimensões inválidas' });
-        return;
-      }
-
-      const cabeNormal = largPeca <= larguraUtil && compPeca <= comprimentoUtil;
-      const cabeGirada = !veioObrigatorio && compPeca <= larguraUtil && largPeca <= comprimentoUtil;
-
-      if (!cabeNormal && !cabeGirada) {
-        pecasInvalidas.push({
-          ...item,
-          motivo: `Excede a área útil da chapa (${comprimentoUtil} x ${larguraUtil} mm)`
-        });
-        return;
-      }
-
-      if (!gruposPorMaterial.has(materialKey)) {
-        gruposPorMaterial.set(materialKey, {
-          codigoMaterial: matCadastro?.codigoMaterial || materialKey,
-          nomeMaterial: matCadastro?.nome || item.material || materialKey,
-          espessuraMm: espessuraFinal,
-          larguraChapaMm: larguraChapa,
-          comprimentoChapaMm: comprimentoChapa,
-          larguraUtilMm: larguraUtil,
-          comprimentoUtilMm: comprimentoUtil,
+      if (!porGrupo.has(chave)) {
+        porGrupo.set(chave, {
+          material,
+          espessuraChapa: espChapa,
           itens: []
         });
       }
 
-      const grupo = gruposPorMaterial.get(materialKey);
-      for (let q = 1; q <= qtd; q += 1) {
-        grupo.itens.push({
-          uidPeca: `${item.id || `P${idx + 1}`}-${q}`,
-          idOriginal: item.id || `P${idx + 1}`,
-          descricao: item.descricao || item.id || `Peça ${idx + 1}`,
-          largura: largPeca,
-          comprimento: compPeca,
-          veioObrigatorio,
-          fitaBorda: item.fitaBorda || ''
+      const qtd = Math.max(1, parseInt(peca.quantidade || 1, 10));
+      for (let i = 0; i < qtd; i++) {
+        porGrupo.get(chave).itens.push({
+          id: peca.id || `P${i + 1}`,
+          comprimento: Number(peca.comprimento),
+          largura: Number(peca.largura),
+          material,
+          espessuraChapa: espChapa
         });
       }
     });
 
-    const resultadosMateriais = [];
-    let totalChapasGeral = 0;
+    const grupos = [];
+    let totalChapas = 0;
+    let totalPecasAlocadas = 0;
     let somaAproveitamento = 0;
 
-    gruposPorMaterial.forEach((grupo) => {
-      // Ordena por maior lado e maior área para formar faixas guilhotinadas mais limpas
-      const itensOrdenados = [...grupo.itens].sort((a, b) => {
-        const maxA = Math.max(a.largura, a.comprimento);
-        const maxB = Math.max(b.largura, b.comprimento);
-        if (maxB !== maxA) return maxB - maxA;
-        return b.largura * b.comprimento - a.largura * a.comprimento;
-      });
+    porGrupo.forEach((grupo) => {
+      const ordenadas = [...grupo.itens].sort(
+        (a, b) => Math.max(b.comprimento, b.largura) - Math.max(a.comprimento, a.largura)
+      );
 
       const chapas = [];
 
-      function criarNovaChapa(numero) {
+      function criarNovaChapa() {
         return {
-          numero,
-          codigoMaterial: grupo.codigoMaterial,
-          nomeMaterial: grupo.nomeMaterial,
-          espessuraMm: grupo.espessuraMm,
-          larguraChapaMm: grupo.larguraChapaMm,
-          comprimentoChapaMm: grupo.comprimentoChapaMm,
-          refiloMm: config.refiloMm,
-          faixas: [],
-          pecasAlocadas: [],
-          cortesGuilhotina: [],
-          yAtual: config.refiloMm,
-          yLimite: grupo.larguraChapaMm - config.refiloMm,
-          xInicio: config.refiloMm,
-          xLimite: grupo.comprimentoChapaMm - config.refiloMm
+          comprimento: compPadrao,
+          largura: largPadrao,
+          espessuraChapa: grupo.espessuraChapa,
+          cursorX: refilo,
+          cursorY: refilo,
+          alturaFaixa: 0,
+          pecas: []
         };
       }
 
-      function tentarEncaixarNaChapa(chapa, peca) {
-        const orientacoes = [{ w: peca.comprimento, h: peca.largura, girada: false }];
-        if (!peca.veioObrigatorio && peca.comprimento !== peca.largura) {
-          orientacoes.push({ w: peca.largura, h: peca.comprimento, girada: true });
-        }
+      ordenadas.forEach((item) => {
+        let alocado = false;
 
-        // 1. Tenta encaixar em uma faixa guilhotinada já aberta na chapa
-        for (const faixa of chapa.faixas) {
-          for (const ori of orientacoes) {
-            if (ori.h <= faixa.altura && faixa.xAtual + ori.w <= chapa.xLimite) {
-              const xPos = faixa.xAtual;
-              const yPos = faixa.y;
-
-              chapa.pecasAlocadas.push({
-                ...peca,
-                x: xPos,
-                y: yPos,
-                larguraPlot: ori.w,
-                alturaPlot: ori.h,
-                girada: ori.girada
-              });
-
-              faixa.xAtual += ori.w + config.serraKerfMm;
-              if (faixa.xAtual <= chapa.xLimite) {
-                chapa.cortesGuilhotina.push({
-                  tipo: 'V',
-                  x1: faixa.xAtual - config.serraKerfMm / 2,
-                  y1: faixa.y,
-                  x2: faixa.xAtual - config.serraKerfMm / 2,
-                  y2: faixa.y + faixa.altura
-                });
-              }
-              return true;
-            }
-          }
-        }
-
-        // 2. Abre nova faixa horizontal guilhotinada na chapa
-        for (const ori of orientacoes) {
-          if (chapa.yAtual + ori.h <= chapa.yLimite && chapa.xInicio + ori.w <= chapa.xLimite) {
-            const novaFaixa = {
-              y: chapa.yAtual,
-              altura: ori.h,
-              xAtual: chapa.xInicio + ori.w + config.serraKerfMm
-            };
-            chapa.faixas.push(novaFaixa);
-
-            chapa.pecasAlocadas.push({
-              ...peca,
-              x: chapa.xInicio,
-              y: novaFaixa.y,
-              larguraPlot: ori.w,
-              alturaPlot: ori.h,
-              girada: ori.girada
-            });
-
-            if (novaFaixa.xAtual <= chapa.xLimite) {
-              chapa.cortesGuilhotina.push({
-                tipo: 'V',
-                x1: novaFaixa.xAtual - config.serraKerfMm / 2,
-                y1: novaFaixa.y,
-                x2: novaFaixa.xAtual - config.serraKerfMm / 2,
-                y2: novaFaixa.y + novaFaixa.altura
-              });
-            }
-
-            chapa.yAtual += ori.h + config.serraKerfMm;
-            if (chapa.yAtual <= chapa.yLimite) {
-              chapa.cortesGuilhotina.push({
-                tipo: 'H',
-                x1: chapa.xInicio,
-                y1: chapa.yAtual - config.serraKerfMm / 2,
-                x2: chapa.xLimite,
-                y2: chapa.yAtual - config.serraKerfMm / 2
-              });
-            }
-            return true;
-          }
-        }
-
-        return false;
-      }
-
-      itensOrdenados.forEach((peca) => {
-        let alocada = false;
         for (const chapa of chapas) {
-          if (tentarEncaixarNaChapa(chapa, peca)) {
-            alocada = true;
-            break;
+          const orientacoes = [
+            { w: item.largura, h: item.comprimento, rot: false },
+            { w: item.comprimento, h: item.largura, rot: true }
+          ].filter((o) => o.w <= largUtil && o.h <= compUtil);
+
+          for (const ori of orientacoes) {
+            const precisaSerraX = chapa.pecas.length > 0 ? serra : 0;
+            if (chapa.cursorX + precisaSerraX + ori.w <= refilo + largUtil && chapa.cursorY + ori.h <= refilo + compUtil) {
+              const x = chapa.cursorX + precisaSerraX;
+              const y = chapa.cursorY;
+              chapa.pecas.push({
+                id: item.id,
+                x,
+                y,
+                largura: ori.w,
+                comprimento: ori.h,
+                rotacionada: ori.rot,
+                espessuraChapa: grupo.espessuraChapa
+              });
+              chapa.cursorX = x + ori.w;
+              chapa.alturaFaixa = Math.max(chapa.alturaFaixa, ori.h);
+              alocado = true;
+              break;
+            }
+
+            const novaY = chapa.cursorY + chapa.alturaFaixa + serra;
+            if (chapa.alturaFaixa > 0 && refilo + ori.w <= refilo + largUtil && novaY + ori.h <= refilo + compUtil) {
+              chapa.cursorY = novaY;
+              chapa.cursorX = refilo;
+              chapa.alturaFaixa = ori.h;
+              chapa.pecas.push({
+                id: item.id,
+                x: chapa.cursorX,
+                y: chapa.cursorY,
+                largura: ori.w,
+                comprimento: ori.h,
+                rotacionada: ori.rot,
+                espessuraChapa: grupo.espessuraChapa
+              });
+              chapa.cursorX += ori.w;
+              alocado = true;
+              break;
+            }
+          }
+
+          if (alocado) break;
+        }
+
+        if (!alocado) {
+          const novaChapa = criarNovaChapa();
+          const orientacoes = [
+            { w: item.largura, h: item.comprimento, rot: false },
+            { w: item.comprimento, h: item.largura, rot: true }
+          ].filter((o) => o.w <= largUtil && o.h <= compUtil);
+
+          if (orientacoes.length > 0) {
+            const ori = orientacoes[0];
+            novaChapa.pecas.push({
+              id: item.id,
+              x: novaChapa.cursorX,
+              y: novaChapa.cursorY,
+              largura: ori.w,
+              comprimento: ori.h,
+              rotacionada: ori.rot,
+              espessuraChapa: grupo.espessuraChapa
+            });
+            novaChapa.cursorX += ori.w;
+            novaChapa.alturaFaixa = ori.h;
+            chapas.push(novaChapa);
+            alocado = true;
           }
         }
-        if (!alocada) {
-          const nova = criarNovaChapa(chapas.length + 1);
-          tentarEncaixarNaChapa(nova, peca);
-          chapas.push(nova);
+
+        if (alocado) {
+          totalPecasAlocadas += 1;
         }
       });
 
-      const areaTotalChapa = grupo.larguraChapaMm * grupo.comprimentoChapaMm;
+      const areaTotalChapa = compPadrao * largPadrao;
       chapas.forEach((chapa) => {
-        const areaPecas = chapa.pecasAlocadas.reduce(
-          (acc, p) => acc + p.larguraPlot * p.alturaPlot,
-          0
-        );
-        const aproveitamento = areaTotalChapa > 0 ? Number(((areaPecas / areaTotalChapa) * 100).toFixed(1)) : 0;
-        const sobraInferiorAltura = Math.max(0, chapa.yLimite - chapa.yAtual);
-        const sobraUtil =
-          sobraInferiorAltura >= config.sobraMinimaMm && grupo.comprimentoUtilMm >= config.sobraMinimaMm
-            ? {
-                comprimentoMm: grupo.comprimentoUtilMm,
-                larguraMm: Math.round(sobraInferiorAltura)
-              }
-            : null;
-
-        chapa.aproveitamentoPct = aproveitamento;
-        chapa.sobraUtil = sobraUtil;
-        totalChapasGeral += 1;
-        somaAproveitamento += aproveitamento;
+        const areaPecas = chapa.pecas.reduce((acc, p) => acc + p.largura * p.comprimento, 0);
+        chapa.aproveitamento = areaTotalChapa > 0 ? Math.min(100, (areaPecas / areaTotalChapa) * 100) : 0;
+        somaAproveitamento += chapa.aproveitamento;
+        totalChapas += 1;
       });
 
-      resultadosMateriais.push({
-        codigoMaterial: grupo.codigoMaterial,
-        nomeMaterial: grupo.nomeMaterial,
-        espessuraMm: grupo.espessuraMm,
-        totalPecas: grupo.itens.length,
-        totalChapas: chapas.length,
+      grupos.push({
+        material: grupo.material,
+        espessuraChapa: grupo.espessuraChapa,
         chapas
       });
     });
 
-    const aproveitamentoMedio =
-      totalChapasGeral > 0 ? Number((somaAproveitamento / totalChapasGeral).toFixed(1)) : 0;
-
     return {
-      geradoEm: new Date().toISOString(),
-      configuracaoAplicada: config,
-      totalChapasGeral,
-      aproveitamentoMedio,
-      materiais: resultadosMateriais,
-      pecasInvalidas
+      titulo,
+      totalChapas,
+      totalPecasAlocadas,
+      aproveitamentoMedio: totalChapas > 0 ? somaAproveitamento / totalChapas : 0,
+      configuracao: {
+        espessuraSerra: serra,
+        comprimentoChapa: compPadrao,
+        larguraChapa: largPadrao,
+        margemRefilo: refilo
+      },
+      grupos
     };
   }
 
-  window.CorteEngine = {
-    calcularPlanoDeCorte
-  };
+  window.CorteEngine = { gerarPlanoCorte };
 })();
-

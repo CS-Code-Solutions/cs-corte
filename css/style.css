@@ -55,42 +55,33 @@ svg {
   display: inline-block;
 }
 
-/* Área estritamente limitada para a logo horizontal no cabeçalho */
+/* Área da logo sem borda e com limite controlado no cabeçalho */
 .brand-logo-wrap {
-  width: 112px;
-  height: 36px;
-  max-width: 112px;
-  max-height: 36px;
-  border-radius: 8px;
+  height: 42px;
+  max-width: 156px;
+  max-height: 42px;
   background: transparent;
   color: var(--primary);
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  overflow: hidden;
   flex-shrink: 0;
 }
 
 .header-logo-img {
   width: auto !important;
-  height: 100% !important;
-  max-width: 112px !important;
-  max-height: 36px !important;
+  height: auto !important;
+  max-width: 156px !important;
+  max-height: 42px !important;
   object-fit: contain;
   display: block;
 }
 
 .header-logo-fallback {
   display: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
-}
-
-.brand-logo-wrap.is-fallback {
-  width: 36px;
-  justify-content: center;
-  background: var(--primary-soft);
 }
 
 .brand-logo-wrap.is-fallback .header-logo-img {
@@ -143,20 +134,7 @@ svg {
 .brand-box {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  font-weight: 700;
-  font-size: 0.98rem;
   min-width: 0;
-}
-
-.brand-title-text {
-  white-space: nowrap;
-}
-
-@media (max-width: 420px) {
-  .brand-title-text {
-    display: none;
-  }
 }
 
 .nav-desktop {
@@ -582,15 +560,12 @@ button:disabled {
   font-size: 1.3rem;
 }
 
-/* Área estritamente limitada para a logo horizontal no ecrã de login */
+/* Logo no login sem borda e sem recorte circular */
 .auth-logo-box {
-  width: 180px;
-  height: 76px;
-  max-width: 180px;
-  max-height: 76px;
-  margin: 0 auto 0.75rem;
-  border-radius: 12px;
-  overflow: hidden;
+  height: 86px;
+  max-width: 240px;
+  max-height: 86px;
+  margin: 0 auto 0.65rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -599,8 +574,8 @@ button:disabled {
 .auth-logo-img {
   width: auto !important;
   height: auto !important;
-  max-width: 180px !important;
-  max-height: 76px !important;
+  max-width: 240px !important;
+  max-height: 86px !important;
   object-fit: contain;
   display: block;
 }

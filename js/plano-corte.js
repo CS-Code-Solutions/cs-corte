@@ -1,8 +1,11 @@
 (function () {
   const { auth, db } = window.CorteFirebase || {};
   const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
+
   let ultimoPlanoCalculado = null;
   let materiaisCadastrados = [];
+  let loteArquivos = []; // { nome, totalPecas, pecasValidas, pecasInvalidas }
+  let timerRecalculo = null;
 
   function notificar(msg, tipo = 'info') {
     if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
@@ -158,6 +161,20 @@
     return padrao;
   }
 
+  function obterMaterialConsolidadoAtivo(materialPeca) {
+    const selectMat = document.getElementById('selectMaterialOtimizacao');
+    if (selectMat && selectMat.value) {
+      const opt = selectMat.options[selectMat.selectedIndex];
+      const nomeOpt = String(opt?.dataset?.nome || '').trim();
+      if (nomeOpt) return nomeOpt;
+    }
+
+    const limpa = String(materialPeca || '').trim();
+    if (limpa) return limpa;
+
+    return 'MDF';
+  }
+
   function obterEspessuraChapaAtiva(materialPeca) {
     const selectMat = document.getElementById('selectMaterialOtimizacao');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
@@ -189,7 +206,39 @@
     const espChapa = Number(inputEsp?.value || cfgBase?.espessuraPadraoMm || 15);
     const espSerra = Number(cfgBase?.serraKerfMm ?? 3.5);
     const sentidoLabel = obterSentidoChapaAtivo() === 'comprido' ? 'Ao Comprido' : 'Padrão';
-    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}`;
+    const qtdArq = loteArquivos.length > 0 ? ` | ${loteArquivos.length} arq.` : '';
+    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${qtdArq}`;
+  }
+
+  function renderizarListaArquivos() {
+    const box = document.getElementById('listaArquivosCarregados');
+    if (!box) return;
+
+    if (!loteArquivos || loteArquivos.length === 0) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+
+    const totalPecas = loteArquivos.reduce((acc, a) => acc + a.totalPecas, 0);
+    const chips = loteArquivos
+      .map(
+        (a, idx) => `
+        <span class="arquivo-chip">
+          <strong>${escapar(a.nome)}</strong> (${a.totalPecas} pç)
+          <button type="button" class="chip-remove" data-remove-arq="${idx}" title="Remover arquivo" aria-label="Remover ${escapar(a.nome)}">×</button>
+        </span>
+      `
+      )
+      .join('');
+
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="arquivos-lote-header">
+        <span><strong>Arquivos no lote (${loteArquivos.length}):</strong> ${totalPecas} peça(s) consolidadas na mesma configuração de chapa</span>
+      </div>
+      <div class="arquivos-chips-wrap">${chips}</div>
+    `;
   }
 
   function renderizarResumo(plano) {
@@ -233,13 +282,13 @@
     }
 
     const itens = pecasInvalidas
-      .slice(0, 10)
+      .slice(0, 12)
       .map((p) => `<li><strong>${escapar(p.id || 'Peça')}</strong>: ${escapar(p.motivo)}</li>`)
       .join('');
 
     box.classList.remove('hidden');
     box.innerHTML = `
-      <strong>Atenção (${pecasInvalidas.length} peça(s) ignorada(s)):</strong>
+      <strong>Atenção (${pecasInvalidas.length} linha(s) ignorada(s)):</strong>
       <ul>${itens}</ul>
     `;
   }
@@ -306,79 +355,157 @@
     container.innerHTML = htmlGrupos;
   }
 
-  async function executarCalculo() {
-    const inputArquivo = document.getElementById('inputArquivoPecas');
-    const arquivo = inputArquivo && inputArquivo.files ? inputArquivo.files[0] : null;
-
-    if (!arquivo) {
-      notificar('Selecione um arquivo .CSV, .XLS ou .XLSX com as peças.', 'warning');
+  async function consolidarERecalcular(exibirToast = false) {
+    if (!window.CorteEngine || typeof window.CorteEngine.gerarPlanoCorte !== 'function') {
+      notificar('Motor de otimização indisponível.', 'error');
       return;
     }
+
+    const cfgBase = await obterConfiguracaoBase();
+    atualizarBadgeResumo(cfgBase);
+
+    if (loteArquivos.length === 0) {
+      ultimoPlanoCalculado = null;
+      renderizarAlertas([]);
+      renderizarResumo(null);
+      renderizarChapas(null);
+      const btnPtx = document.getElementById('btnExportarPTX');
+      const btnHist = document.getElementById('btnSalvarHistorico');
+      if (btnPtx) btnPtx.disabled = true;
+      if (btnHist) btnHist.disabled = true;
+      return;
+    }
+
+    const sentidoChapa = obterSentidoChapaAtivo();
+    const todasValidas = [];
+    const todasInvalidas = [];
+
+    loteArquivos.forEach((arq) => {
+      todasInvalidas.push(...(arq.pecasInvalidas || []));
+      (arq.pecasValidas || []).forEach((p) => {
+        const materialFinal = obterMaterialConsolidadoAtivo(p.material);
+        todasValidas.push({
+          ...p,
+          material: materialFinal,
+          espessuraChapa: obterEspessuraChapaAtiva(materialFinal)
+        });
+      });
+    });
+
+    const tituloInput = document.getElementById('tituloProjetoCorte')?.value.trim();
+    const tituloPadrao =
+      loteArquivos.length === 1
+        ? loteArquivos[0].nome.replace(/\.[^.]+$/, '')
+        : `Lote (${loteArquivos.length} arquivos)`;
+    const titulo = tituloInput || tituloPadrao;
+
+    const plano = window.CorteEngine.gerarPlanoCorte({
+      titulo,
+      pecas: todasValidas,
+      configuracao: {
+        espessuraSerra: cfgBase.serraKerfMm,
+        comprimentoChapa: cfgBase.comprimentoChapaPadraoMm,
+        larguraChapa: cfgBase.larguraChapaPadraoMm,
+        sentidoChapa,
+        margemRefilo: cfgBase.margemRefilo
+      }
+    });
+
+    plano.configuracao = {
+      ...plano.configuracao,
+      serraKerfMm: cfgBase.serraKerfMm,
+      comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
+      larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm,
+      sentidoChapa,
+      arquivosConsolidados: loteArquivos.map((a) => a.nome)
+    };
+
+    ultimoPlanoCalculado = plano;
+    renderizarAlertas(todasInvalidas);
+    renderizarResumo(plano);
+    renderizarChapas(plano);
+
+    const temChapas = plano && plano.totalChapas > 0;
+    const btnPtx = document.getElementById('btnExportarPTX');
+    const btnHist = document.getElementById('btnSalvarHistorico');
+    if (btnPtx) btnPtx.disabled = !temChapas;
+    if (btnHist) btnHist.disabled = !temChapas;
+
+    if (exibirToast && temChapas) {
+      notificar(
+        loteArquivos.length > 1
+          ? `${loteArquivos.length} arquivos consolidados em ${plano.totalChapas} chapa(s).`
+          : 'Plano de corte calculado com sucesso.',
+        'success'
+      );
+    }
+  }
+
+  function agendarRecalculo(delayMs = 180) {
+    if (timerRecalculo) {
+      clearTimeout(timerRecalculo);
+    }
+    timerRecalculo = setTimeout(() => {
+      consolidarERecalcular(false);
+    }, delayMs);
+  }
+
+  async function adicionarArquivosSelecionados(fileList) {
+    const arquivosNovos = Array.from(fileList || []);
+    if (arquivosNovos.length === 0) return;
 
     if (!window.CorteArquivos || typeof window.CorteArquivos.lerArquivoPecas !== 'function') {
       notificar('Leitor de planilhas indisponível.', 'error');
       return;
     }
 
-    if (!window.CorteEngine || typeof window.CorteEngine.gerarPlanoCorte !== 'function') {
-      notificar('Motor de otimização indisponível.', 'error');
-      return;
-    }
+    let adicionouAlgum = false;
 
-    try {
-      const cfgBase = await obterConfiguracaoBase();
-      const sentidoChapa = obterSentidoChapaAtivo();
-      const leitura = await window.CorteArquivos.lerArquivoPecas(arquivo);
+    for (const file of arquivosNovos) {
+      try {
+        const res = await window.CorteArquivos.lerArquivoPecas(file);
+        const totalPecas = (res.pecasValidas || []).reduce(
+          (acc, p) => acc + (parseInt(p.quantidade, 10) || 1),
+          0
+        );
 
-      const pecasEnriquecidas = (leitura.pecasValidas || []).map((p) => ({
-        ...p,
-        espessuraChapa: obterEspessuraChapaAtiva(p.material)
-      }));
+        const idxExistente = loteArquivos.findIndex((item) => item.nome === file.name);
+        const registro = {
+          nome: file.name,
+          totalPecas,
+          pecasValidas: res.pecasValidas || [],
+          pecasInvalidas: res.pecasInvalidas || []
+        };
 
-      const titulo =
-        document.getElementById('tituloProjetoCorte')?.value.trim() ||
-        arquivo.name.replace(/\.[^.]+$/, '');
-
-      const plano = window.CorteEngine.gerarPlanoCorte({
-        titulo,
-        pecas: pecasEnriquecidas,
-        configuracao: {
-          espessuraSerra: cfgBase.serraKerfMm,
-          comprimentoChapa: cfgBase.comprimentoChapaPadraoMm,
-          larguraChapa: cfgBase.larguraChapaPadraoMm,
-          sentidoChapa,
-          margemRefilo: cfgBase.margemRefilo
+        if (idxExistente >= 0) {
+          loteArquivos[idxExistente] = registro;
+        } else {
+          loteArquivos.push(registro);
         }
-      });
-
-      plano.configuracao = {
-        ...plano.configuracao,
-        serraKerfMm: cfgBase.serraKerfMm,
-        comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
-        larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm,
-        sentidoChapa
-      };
-
-      ultimoPlanoCalculado = plano;
-      renderizarAlertas(leitura.pecasInvalidas || []);
-      renderizarResumo(plano);
-      renderizarChapas(plano);
-
-      const temChapas = plano && plano.totalChapas > 0;
-      const btnPtx = document.getElementById('btnExportarPTX');
-      const btnHist = document.getElementById('btnSalvarHistorico');
-      if (btnPtx) btnPtx.disabled = !temChapas;
-      if (btnHist) btnHist.disabled = !temChapas;
-
-      if (temChapas) {
-        notificar('Plano de corte calculado com sucesso.', 'success');
-      } else {
-        notificar('Nenhuma peça válida para calcular.', 'warning');
+        adicionouAlgum = true;
+      } catch (err) {
+        console.error('Erro ao ler arquivo:', err);
+        notificar(err.message || `Falha ao ler ${file.name}.`, 'error');
       }
-    } catch (err) {
-      console.error('Erro ao calcular plano:', err);
-      notificar(err.message || 'Falha ao processar o arquivo.', 'error');
     }
+
+    // Limpa o input para permitir selecionar o mesmo arquivo novamente se necessário
+    const inputArquivo = document.getElementById('inputArquivoPecas');
+    if (inputArquivo) inputArquivo.value = '';
+
+    renderizarListaArquivos();
+    if (adicionouAlgum) {
+      await consolidarERecalcular(true);
+    }
+  }
+
+  function limparArquivos() {
+    loteArquivos = [];
+    const inputArquivo = document.getElementById('inputArquivoPecas');
+    if (inputArquivo) inputArquivo.value = '';
+    renderizarListaArquivos();
+    consolidarERecalcular(false);
+    notificar('Arquivos removidos do lote.', 'info');
   }
 
   function exportarPTX() {
@@ -426,16 +553,49 @@
 
   function initPlanoCorte() {
     ultimoPlanoCalculado = null;
+    loteArquivos = [];
+
     const btnCalc = document.getElementById('btnCalcularPlano');
+    const btnLimpar = document.getElementById('btnLimparArquivos');
     const btnPtx = document.getElementById('btnExportarPTX');
     const btnHist = document.getElementById('btnSalvarHistorico');
+    const inputArquivo = document.getElementById('inputArquivoPecas');
     const selectMat = document.getElementById('selectMaterialOtimizacao');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     const selectSentido = document.getElementById('sentidoChapaOtimizacao');
+    const listaBox = document.getElementById('listaArquivosCarregados');
 
-    if (btnCalc) btnCalc.addEventListener('click', executarCalculo);
-    if (btnPtx) btnPtx.addEventListener('click', exportarPTX);
-    if (btnHist) btnHist.addEventListener('click', salvarNoHistorico);
+    if (btnCalc) {
+      btnCalc.addEventListener('click', () => consolidarERecalcular(true));
+    }
+    if (btnLimpar) {
+      btnLimpar.addEventListener('click', limparArquivos);
+    }
+    if (btnPtx) {
+      btnPtx.addEventListener('click', exportarPTX);
+    }
+    if (btnHist) {
+      btnHist.addEventListener('click', salvarNoHistorico);
+    }
+
+    if (inputArquivo) {
+      inputArquivo.addEventListener('change', (e) => {
+        adicionarArquivosSelecionados(e.target.files);
+      });
+    }
+
+    if (listaBox) {
+      listaBox.addEventListener('click', (e) => {
+        const btnRemove = e.target.closest('button[data-remove-arq]');
+        if (!btnRemove) return;
+        const idx = Number(btnRemove.getAttribute('data-remove-arq'));
+        if (Number.isInteger(idx) && idx >= 0 && idx < loteArquivos.length) {
+          loteArquivos.splice(idx, 1);
+          renderizarListaArquivos();
+          consolidarERecalcular(false);
+        }
+      });
+    }
 
     if (selectMat) {
       selectMat.addEventListener('change', async () => {
@@ -446,6 +606,7 @@
         }
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
+        agendarRecalculo(120);
       });
     }
 
@@ -453,6 +614,7 @@
       inputEsp.addEventListener('input', async () => {
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
+        agendarRecalculo(250);
       });
     }
 
@@ -460,6 +622,7 @@
       selectSentido.addEventListener('change', async () => {
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
+        agendarRecalculo(120);
       });
     }
 

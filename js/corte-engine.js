@@ -1,30 +1,132 @@
 (function () {
-  function gerarPlanoCorte({ titulo = 'Plano de Corte', pecas = [], configuracao = {} }) {
-    const serra = Number(configuracao.espessuraSerra ?? configuracao.serraKerfMm) > 0
-      ? Number(configuracao.espessuraSerra ?? configuracao.serraKerfMm)
-      : 3.5;
+  function montarSequenciaCortes(chapa, serra, refilo) {
+    const passos = [];
+    const pecas = Array.isArray(chapa.pecas) ? chapa.pecas : [];
+    if (pecas.length === 0) return passos;
 
-    const compBase = Number(configuracao.comprimentoChapa ?? configuracao.comprimentoChapaPadraoMm) >= 200
-      ? Number(configuracao.comprimentoChapa ?? configuracao.comprimentoChapaPadraoMm)
-      : 2750;
+    passos.push(
+      `Posicione a chapa (${chapa.largura} × ${chapa.comprimento} mm, refilo ${refilo} mm). Toda medida é o tamanho final; a lâmina (${serra} mm) desconta do lado do descarte.`
+    );
 
-    const largBase = Number(configuracao.larguraChapa ?? configuracao.larguraChapaPadraoMm) >= 200
-      ? Number(configuracao.larguraChapa ?? configuracao.larguraChapaPadraoMm)
-      : 1850;
+    const faixasMap = new Map();
+    pecas.forEach((p) => {
+      const chaveY = Number(p.y).toFixed(1);
+      if (!faixasMap.has(chaveY)) {
+        faixasMap.set(chaveY, {
+          y: p.y,
+          altura: p.comprimento,
+          pecas: []
+        });
+      }
+      const faixa = faixasMap.get(chaveY);
+      faixa.altura = Math.max(faixa.altura, p.comprimento);
+      faixa.pecas.push(p);
+    });
 
-    const sentidoChapa = configuracao.sentidoChapa === 'comprido' ? 'comprido' : 'padrao';
-    const refilo = Number(configuracao.margemRefilo) >= 0 ? Number(configuracao.margemRefilo) : 10;
+    const faixas = Array.from(faixasMap.values()).sort((a, b) => a.y - b.y);
+    let letraCodigo = 65; // 'A'
 
-    // Quando "ao comprido", o eixo horizontal (largura do plano/SVG) recebe o lado maior (2750 mm)
-    // e o eixo vertical (comprimento do plano/SVG) recebe o lado menor (1850 mm).
-    const maiorLado = Math.max(compBase, largBase);
-    const menorLado = Math.min(compBase, largBase);
+    faixas.forEach((faixa, fIdx) => {
+      const ordenadasX = [...faixa.pecas].sort((a, b) => a.x - b.x);
+      ordenadasX.forEach((peca) => {
+        if (!peca.rotulo) {
+          peca.rotulo = String.fromCharCode(letraCodigo++);
+        }
+      });
 
-    const larguraPlano = sentidoChapa === 'comprido' ? maiorLado : largBase;
-    const comprimentoPlano = sentidoChapa === 'comprido' ? menorLado : compBase;
+      const limiteY = (faixa.y + faixa.altura).toFixed(1);
+      const idsFaixa = ordenadasX.map((p) => `${p.rotulo} (${p.id})`).join(', ');
+      passos.push(
+        `Faixa ${fIdx + 1}: corte horizontal de referência em Y = ${limiteY} mm para definir a altura útil (${faixa.altura.toFixed(1)} mm), liberando: ${idsFaixa}.`
+      );
 
-    const largUtil = Math.max(100, larguraPlano - refilo * 2);
-    const compUtil = Math.max(100, comprimentoPlano - refilo * 2);
+      // Agrupa peças iguais dentro da mesma faixa
+      const gruposIguais = [];
+      ordenadasX.forEach((peca) => {
+        const ultimo = gruposIguais[gruposIguais.length - 1];
+        if (
+          ultimo &&
+          ultimo.largura === peca.largura &&
+          ultimo.comprimento === peca.comprimento &&
+          ultimo.rotacionada === peca.rotacionada
+        ) {
+          ultimo.itens.push(peca);
+        } else {
+          gruposIguais.push({
+            largura: peca.largura,
+            comprimento: peca.comprimento,
+            rotacionada: peca.rotacionada,
+            itens: [peca]
+          });
+        }
+      });
+
+      gruposIguais.forEach((grp) => {
+        const rotulos = grp.itens.map((i) => i.rotulo).join(', ');
+        const corteX = (grp.itens[grp.itens.length - 1].x + grp.largura).toFixed(1);
+        if (grp.itens.length > 1) {
+          passos.push(
+            `Sequência de ${grp.itens.length} cortes iguais (${grp.largura} × ${grp.comprimento} mm) até X = ${corteX} mm, gerando as peças [${rotulos}].`
+          );
+        } else {
+          const unico = grp.itens[0];
+          passos.push(
+            `Corte transversal/divisor em X = ${corteX} mm (${grp.largura} × ${grp.comprimento} mm) para produzir a peça [${unico.rotulo} — ${unico.id}].`
+          );
+        }
+      });
+
+      const ultimaPecaFaixa = ordenadasX[ordenadasX.length - 1];
+      const sobraX = chapa.largura - refilo - (ultimaPecaFaixa.x + ultimaPecaFaixa.largura);
+      if (sobraX >= 120) {
+        const retalho = {
+          id: `RET-F${fIdx + 1}`,
+          x: ultimaPecaFaixa.x + ultimaPecaFaixa.largura + serra,
+          y: faixa.y,
+          largura: Math.max(0, sobraX - serra),
+          comprimento: faixa.altura
+        };
+        if (retalho.largura >= 120) {
+          chapa.retalhos.push(retalho);
+          passos.push(
+            `Separe como retalho (${retalho.id}): ${retalho.largura.toFixed(0)} × ${retalho.comprimento.toFixed(0)} mm na faixa ${fIdx + 1} (não corte junto às peças).`
+          );
+        }
+      }
+    });
+
+    const ultimaFaixa = faixas[faixas.length - 1];
+    const sobraY = chapa.comprimento - refilo - (ultimaFaixa.y + ultimaFaixa.altura);
+    const largUtil = Math.max(0, chapa.largura - refilo * 2);
+    if (sobraY >= 150 && largUtil >= 150) {
+      const retalhoBase = {
+        id: 'RET-BASE',
+        x: refilo,
+        y: ultimaFaixa.y + ultimaFaixa.altura + serra,
+        largura: largUtil,
+        comprimento: Math.max(0, sobraY - serra)
+      };
+      if (retalhoBase.comprimento >= 150) {
+        chapa.retalhos.push(retalhoBase);
+        passos.push(
+          `Retalho final da chapa (${retalhoBase.id}): ${retalhoBase.largura.toFixed(0)} × ${retalhoBase.comprimento.toFixed(0)} mm — separe para reaproveitamento.`
+        );
+      }
+    }
+
+    return passos;
+  }
+
+  function calcularEstrategia(pecas, cfg, estrategia) {
+    const {
+      serra,
+      larguraPlano,
+      comprimentoPlano,
+      largUtil,
+      compUtil,
+      refilo,
+      sentidoChapa
+    } = cfg;
 
     const porGrupo = new Map();
 
@@ -57,11 +159,18 @@
     let totalChapas = 0;
     let totalPecasAlocadas = 0;
     let somaAproveitamento = 0;
+    let maiorRetalhoArea = 0;
 
     porGrupo.forEach((grupo) => {
-      const ordenadas = [...grupo.itens].sort(
-        (a, b) => Math.max(b.comprimento, b.largura) - Math.max(a.comprimento, a.largura)
-      );
+      const ordenadas = [...grupo.itens].sort((a, b) => {
+        if (estrategia === 'largura') {
+          return Math.max(b.largura, b.comprimento) - Math.max(a.largura, a.comprimento);
+        }
+        if (estrategia === 'area') {
+          return b.largura * b.comprimento - a.largura * a.comprimento;
+        }
+        return Math.max(b.comprimento, b.largura) - Math.max(a.comprimento, a.largura);
+      });
 
       const chapas = [];
 
@@ -74,7 +183,9 @@
           cursorX: refilo,
           cursorY: refilo,
           alturaFaixa: 0,
-          pecas: []
+          pecas: [],
+          retalhos: [],
+          sequenciaCortes: []
         };
       }
 
@@ -95,7 +206,10 @@
 
           for (const ori of orientacoes) {
             const precisaSerraX = chapa.pecas.length > 0 ? serra : 0;
-            if (chapa.cursorX + precisaSerraX + ori.w <= refilo + largUtil && chapa.cursorY + ori.h <= refilo + compUtil) {
+            if (
+              chapa.cursorX + precisaSerraX + ori.w <= refilo + largUtil &&
+              chapa.cursorY + ori.h <= refilo + compUtil
+            ) {
               const x = chapa.cursorX + precisaSerraX;
               const y = chapa.cursorY;
               chapa.pecas.push({
@@ -114,7 +228,11 @@
             }
 
             const novaY = chapa.cursorY + chapa.alturaFaixa + serra;
-            if (chapa.alturaFaixa > 0 && refilo + ori.w <= refilo + largUtil && novaY + ori.h <= refilo + compUtil) {
+            if (
+              chapa.alturaFaixa > 0 &&
+              refilo + ori.w <= refilo + largUtil &&
+              novaY + ori.h <= refilo + compUtil
+            ) {
               chapa.cursorY = novaY;
               chapa.cursorX = refilo;
               chapa.alturaFaixa = ori.h;
@@ -174,8 +292,14 @@
 
       const areaTotalChapa = comprimentoPlano * larguraPlano;
       chapas.forEach((chapa) => {
+        chapa.sequenciaCortes = montarSequenciaCortes(chapa, serra, refilo);
+        chapa.retalhos.forEach((r) => {
+          const areaR = r.largura * r.comprimento;
+          if (areaR > maiorRetalhoArea) maiorRetalhoArea = areaR;
+        });
         const areaPecas = chapa.pecas.reduce((acc, p) => acc + p.largura * p.comprimento, 0);
-        chapa.aproveitamento = areaTotalChapa > 0 ? Math.min(100, (areaPecas / areaTotalChapa) * 100) : 0;
+        chapa.aproveitamento =
+          areaTotalChapa > 0 ? Math.min(100, (areaPecas / areaTotalChapa) * 100) : 0;
         somaAproveitamento += chapa.aproveitamento;
         totalChapas += 1;
       });
@@ -189,10 +313,95 @@
     });
 
     return {
-      titulo,
       totalChapas,
       totalPecasAlocadas,
       aproveitamentoMedio: totalChapas > 0 ? somaAproveitamento / totalChapas : 0,
+      maiorRetalhoArea,
+      grupos
+    };
+  }
+
+  function gerarPlanoCorte({ titulo = 'Plano de Corte', pecas = [], configuracao = {} }) {
+    const serra =
+      Number(configuracao.espessuraSerra ?? configuracao.serraKerfMm) > 0
+        ? Number(configuracao.espessuraSerra ?? configuracao.serraKerfMm)
+        : 3.5;
+
+    const compBase =
+      Number(configuracao.comprimentoChapa ?? configuracao.comprimentoChapaPadraoMm) >= 200
+        ? Number(configuracao.comprimentoChapa ?? configuracao.comprimentoChapaPadraoMm)
+        : 2750;
+
+    const largBase =
+      Number(configuracao.larguraChapa ?? configuracao.larguraChapaPadraoMm) >= 200
+        ? Number(configuracao.larguraChapa ?? configuracao.larguraChapaPadraoMm)
+        : 1850;
+
+    const sentidoChapa = configuracao.sentidoChapa === 'comprido' ? 'comprido' : 'padrao';
+    const refilo = Number(configuracao.margemRefilo) >= 0 ? Number(configuracao.margemRefilo) : 10;
+
+    const maiorLado = Math.max(compBase, largBase);
+    const menorLado = Math.min(compBase, largBase);
+
+    const larguraPlano = sentidoChapa === 'comprido' ? maiorLado : largBase;
+    const comprimentoPlano = sentidoChapa === 'comprido' ? menorLado : compBase;
+
+    const largUtil = Math.max(100, larguraPlano - refilo * 2);
+    const compUtil = Math.max(100, comprimentoPlano - refilo * 2);
+
+    const cfgBase = {
+      serra,
+      larguraPlano,
+      comprimentoPlano,
+      largUtil,
+      compUtil,
+      refilo,
+      sentidoChapa
+    };
+
+    const descricoes = {
+      comprimento: 'Prioridade por maior dimensão',
+      area: 'Prioridade por maior área de peça',
+      largura: 'Prioridade por eixo de largura'
+    };
+
+    const candidatas = ['comprimento', 'area', 'largura'].map((est, idx) => {
+      const res = calcularEstrategia(pecas, cfgBase, est);
+      return {
+        indice: idx,
+        estrategia: est,
+        label: descricoes[est],
+        ...res
+      };
+    });
+
+    const comChapas = candidatas.filter((c) => c.totalChapas > 0);
+    const minChapas =
+      comChapas.length > 0 ? Math.min(...comChapas.map((c) => c.totalChapas)) : 0;
+
+    // Mantém alternativas com o mesmo número mínimo de chapas, evitando duplicatas exatas de aproveitamento/área
+    const alternativas = [];
+    comChapas
+      .filter((c) => c.totalChapas === minChapas)
+      .forEach((cand) => {
+        const repetida = alternativas.some(
+          (a) =>
+            a.totalChapas === cand.totalChapas &&
+            Math.abs(a.aproveitamentoMedio - cand.aproveitamentoMedio) < 0.05 &&
+            Math.abs(a.maiorRetalhoArea - cand.maiorRetalhoArea) < 100
+        );
+        if (!repetida) {
+          alternativas.push(cand);
+        }
+      });
+
+    const escolhida = alternativas[0] || candidatas[0];
+
+    return {
+      titulo,
+      totalChapas: escolhida.totalChapas,
+      totalPecasAlocadas: escolhida.totalPecasAlocadas,
+      aproveitamentoMedio: escolhida.aproveitamentoMedio,
       configuracao: {
         espessuraSerra: serra,
         comprimentoChapa: comprimentoPlano,
@@ -200,7 +409,8 @@
         sentidoChapa,
         margemRefilo: refilo
       },
-      grupos
+      grupos: escolhida.grupos,
+      alternativas
     };
   }
 

@@ -1,1 +1,85 @@
 
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Plano de Corte — Marcenaria</title>
+  <script src="js/anti-flicker.js?v=1"></script>
+  <link rel="stylesheet" href="css/style.css?v=1" />
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="brand-box">
+        <img src="images/logo.png?v=1" alt="Logo do sistema" class="brand-logo" id="logo-cliente" />
+        <span>Plano de Corte</span>
+      </div>
+
+      <nav class="nav-desktop" aria-label="Navegação principal">
+        <button type="button" class="nav-tab is-active" data-route="plano-corte">
+          <i data-lucide="scissors"></i>
+          <span>Plano de Corte</span>
+        </button>
+        <button type="button" class="nav-tab" data-route="materiais">
+          <i data-lucide="layers"></i>
+          <span>Materiais</span>
+        </button>
+        <button type="button" class="nav-tab" data-route="configuracoes">
+          <i data-lucide="sliders-horizontal"></i>
+          <span>Configurações</span>
+        </button>
+        <button type="button" class="nav-tab" data-route="historico">
+          <i data-lucide="history"></i>
+          <span>Histórico</span>
+        </button>
+      </nav>
+
+      <div class="user-session-box">
+        <span id="userNameDisplay">Operador</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-content" class="app-main" aria-live="polite">
+    <div class="card-panel">
+      <div class="skeleton-row"></div>
+      <div class="skeleton-row"></div>
+    </div>
+  </main>
+
+  <nav class="nav-mobile" aria-label="Navegação mobile">
+    <button type="button" class="nav-tab is-active" data-route="plano-corte">
+      <i data-lucide="scissors"></i>
+      <span>Corte</span>
+    </button>
+    <button type="button" class="nav-tab" data-route="materiais">
+      <i data-lucide="layers"></i>
+      <span>Materiais</span>
+    </button>
+    <button type="button" class="nav-tab" data-route="configuracoes">
+      <i data-lucide="sliders-horizontal"></i>
+      <span>Config.</span>
+    </button>
+    <button type="button" class="nav-tab" data-route="historico">
+      <i data-lucide="history"></i>
+      <span>Histórico</span>
+    </button>
+  </nav>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <footer class="app-footer">
+    Powered by
+    <a href="https://www.instagram.com/cs_code_solutions?exln=Ym1mNDMzYTYxa3d6" target="_blank" rel="noopener noreferrer">
+      CS Code Solutions
+    </a>
+  </footer>
+
+  <script src="js/utils.js?v=1" defer></script>
+  <script src="js/router.js?v=1" defer></script>
+</body>
+</html>

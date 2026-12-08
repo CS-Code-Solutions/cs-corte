@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-public-page>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Acesso — Plano de Corte</title>
+  <script src="js/anti-flicker.js?v=2"></script>
+  <link rel="stylesheet" href="css/style.css?v=2" />
+</head>
+<body class="auth-body">
+  <main class="auth-wrapper">
+    <section class="card-panel auth-card" aria-labelledby="tituloLogin">
+      <div class="auth-brand">
+        <img src="images/logo.png?v=1" alt="Logo Plano de Corte" class="brand-logo" />
+        <h1 id="tituloLogin">Plano de Corte</h1>
+        <p class="text-muted">Otimização de corte para marcenaria</p>
+      </div>
+
+      <form id="formLogin" class="form-stack" novalidate>
+        <div class="field-group">
+          <label for="loginEmail">E-mail</label>
+          <input type="email" id="loginEmail" required autocomplete="email" placeholder="seu@email.com" />
+        </div>
+
+        <div class="field-group">
+          <label for="loginSenha">Senha</label>
+          <input type="password" id="loginSenha" required autocomplete="current-password" placeholder="••••••••" />
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="aceiteLgpd" required />
+          <span>
+            Concordo com a <a href="privacidade.html" target="_blank" rel="noopener noreferrer">Política de Privacidade e Termos de Uso</a>.
+          </span>
+        </label>
+
+        <button type="submit" class="btn-primary btn-full" id="btnEntrar">Entrar no sistema</button>
+      </form>
+
+      <div class="auth-links">
+        <button type="button" class="btn-link" id="btnRecuperarSenha">Esqueci minha senha</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <footer class="app-footer">
+    Powered by
+    <a href="https://www.instagram.com/cs_code_solutions?exln=Ym1mNDMzYTYxa3d6" target="_blank" rel="noopener noreferrer">
+      CS Code Solutions
+    </a>
+  </footer>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="js/utils.js?v=2" defer></script>
+  <script src="js/firebase-config.js?v=2" defer></script>
+  <script src="js/auth.js?v=2" defer></script>
+</body>
+</html>

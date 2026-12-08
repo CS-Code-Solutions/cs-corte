@@ -2,7 +2,7 @@
   <div class="section-header">
     <div>
       <h1>Plano de Corte — Serra Circular</h1>
-      <p class="text-muted">Importe CSV ou XLS, ajuste a espessura da chapa (ou puxe do material selecionado) e exporte em PTX.</p>
+      <p class="text-muted">Importe CSV ou XLS, escolha o sentido da chapa e a espessura, e exporte em PTX.</p>
     </div>
     <div class="header-actions">
       <span class="badge-info" id="badgeResumoConfig">Chapa: 15 mm | Serra: 3,5 mm</span>
@@ -33,6 +33,14 @@
           max="60"
           value="15"
         />
+      </div>
+
+      <div class="field-group">
+        <label for="sentidoChapaOtimizacao">Sentido da Chapa</label>
+        <select id="sentidoChapaOtimizacao">
+          <option value="padrao">Vertical / Padrão (1850 × 2750 mm)</option>
+          <option value="comprido">Ao Comprido (2750 × 1850 mm)</option>
+        </select>
       </div>
 
       <div class="field-group">
@@ -80,7 +88,7 @@
 
   <div id="previewChapasContainer" class="chapas-preview-list">
     <div class="card-panel empty-state">
-      <p>Selecione ou ajuste a <strong>Espessura da Chapa</strong>, importe uma planilha CSV ou XLS com as peças (ID, Comprimento, Largura, Quantidade, Material) e clique em <strong>Calcular Plano</strong>.</p>
+      <p>Escolha o <strong>Sentido da Chapa</strong> e a <strong>Espessura</strong>, importe o ficheiro CSV ou XLS e clique em <strong>Calcular Plano</strong>.</p>
     </div>
   </div>
 </section>

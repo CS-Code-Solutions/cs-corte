@@ -1,77 +1,113 @@
-
 (function () {
-  const { sanitizarNumero, mostrarToast } = window.CorteUtils || {};
+  const { db } = window.CorteFirebase || {};
+  const STORAGE_CFG_KEY = 'corte_config_serra_v1';
 
-  function preencherFormulario(cfg) {
-    const setVal = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.value = val;
-    };
-    setVal('cfgEspessuraPadrao', cfg.espessuraPadraoMm);
-    setVal('cfgSerraKerf', cfg.serraKerfMm);
-    setVal('cfgRefilo', cfg.refiloMm);
-    setVal('cfgCompChapa', cfg.comprimentoChapaPadraoMm);
-    setVal('cfgLargChapa', cfg.larguraChapaPadraoMm);
-    setVal('cfgSobraMinima', cfg.sobraMinimaMm);
+  const PADRAO = {
+    espessuraSerra: 3.5,
+    comprimentoChapa: 2750,
+    larguraChapa: 1850,
+    margemRefilo: 10
+  };
+
+  function notificar(msg, tipo = 'info') {
+    if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
+      window.CorteUtils.mostrarToast(msg, tipo);
+    }
   }
 
-  window.initConfiguracoes = async function () {
-    const firebaseHelper = window.CorteFirebase;
-    if (!firebaseHelper) return;
+  function normalizarConfig(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      espessuraSerra: Number(src.espessuraSerra) > 0 ? Number(src.espessuraSerra) : PADRAO.espessuraSerra,
+      comprimentoChapa: Number(src.comprimentoChapa) >= 200 ? Number(src.comprimentoChapa) : PADRAO.comprimentoChapa,
+      larguraChapa: Number(src.larguraChapa) >= 200 ? Number(src.larguraChapa) : PADRAO.larguraChapa,
+      margemRefilo: Number(src.margemRefilo) >= 0 ? Number(src.margemRefilo) : PADRAO.margemRefilo
+    };
+  }
 
-    const cfgLocal = firebaseHelper.getConfigCache();
-    preencherFormulario(cfgLocal);
+  function salvarLocal(cfg) {
+    try {
+      localStorage.setItem(STORAGE_CFG_KEY, JSON.stringify(normalizarConfig(cfg)));
+    } catch (e) {}
+  }
 
-    const perfil = firebaseHelper.getPerfilCache();
-    if (firebaseHelper.db && perfil?.empresaId) {
-      try {
-        const snap = await firebaseHelper.db.collection('configuracoes').doc(perfil.empresaId).get();
-        if (snap.exists) {
-          const dados = { ...firebaseHelper.CONFIG_PADRAO, ...snap.data() };
-          firebaseHelper.salvarConfigCache(dados);
-          preencherFormulario(dados);
-        }
-      } catch (e) {}
-    }
+  function lerLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_CFG_KEY);
+      if (raw) return normalizarConfig(JSON.parse(raw));
+    } catch (e) {}
+    return { ...PADRAO };
+  }
 
-    const form = document.getElementById('formConfiguracoesGerais');
-    if (form && !form.dataset.bound) {
-      form.dataset.bound = 'true';
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const novaCfg = {
-          espessuraPadraoMm: sanitizarNumero(document.getElementById('cfgEspessuraPadrao')?.value, 15, 1, 100),
-          serraKerfMm: sanitizarNumero(document.getElementById('cfgSerraKerf')?.value, 3.5, 0, 20),
-          refiloMm: sanitizarNumero(document.getElementById('cfgRefilo')?.value, 5, 0, 100),
-          comprimentoChapaPadraoMm: sanitizarNumero(document.getElementById('cfgCompChapa')?.value, 2750, 100, 6000),
-          larguraChapaPadraoMm: sanitizarNumero(document.getElementById('cfgLargChapa')?.value, 1850, 100, 6000),
-          sobraMinimaMm: sanitizarNumero(document.getElementById('cfgSobraMinima')?.value, 300, 50, 2000)
-        };
+  async function obterConfiguracao() {
+    const local = lerLocal();
+    const perfil = window.CorteFirebase && window.CorteFirebase.getPerfilCache ? window.CorteFirebase.getPerfilCache() : null;
+    if (!db || !perfil || !perfil.empresaId) return local;
 
-        firebaseHelper.salvarConfigCache(novaCfg);
+    try {
+      const doc = await db.collection('configuracoes_corte').doc(perfil.empresaId).get();
+      if (doc.exists) {
+        const merged = normalizarConfig({ ...local, ...doc.data() });
+        salvarLocal(merged);
+        return merged;
+      }
+    } catch (e) {}
+    return local;
+  }
 
-        const btn = document.getElementById('btnSalvarConfig');
-        try {
-          if (btn) btn.disabled = true;
-          if (firebaseHelper.db && perfil?.empresaId) {
-            await firebaseHelper.db
-              .collection('configuracoes')
-              .doc(perfil.empresaId)
-              .set(
-                {
-                  ...novaCfg,
-                  atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-                },
-                { merge: true }
-              );
-          }
-          mostrarToast('Configurações salvas.', 'success');
-        } catch (err) {
-          mostrarToast('Salvo localmente, mas houve falha ao sincronizar na nuvem.', 'warning');
-        } finally {
-          if (btn) btn.disabled = false;
-        }
+  function preencherFormulario(cfg) {
+    const s = normalizarConfig(cfg);
+    const elSerra = document.getElementById('cfgEspessuraSerra');
+    const elComp = document.getElementById('cfgComprimentoChapa');
+    const elLarg = document.getElementById('cfgLarguraChapa');
+    const elRefilo = document.getElementById('cfgMargemRefilo');
+
+    if (elSerra) elSerra.value = s.espessuraSerra;
+    if (elComp) elComp.value = s.comprimentoChapa;
+    if (elLarg) elLarg.value = s.larguraChapa;
+    if (elRefilo) elRefilo.value = s.margemRefilo;
+  }
+
+  function initConfiguracoes() {
+    const form = document.getElementById('formConfiguracoes');
+    if (!form) return;
+
+    preencherFormulario(lerLocal());
+    obterConfiguracao().then(preencherFormulario);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cfg = normalizarConfig({
+        espessuraSerra: document.getElementById('cfgEspessuraSerra')?.value,
+        comprimentoChapa: document.getElementById('cfgComprimentoChapa')?.value,
+        larguraChapa: document.getElementById('cfgLarguraChapa')?.value,
+        margemRefilo: document.getElementById('cfgMargemRefilo')?.value
       });
-    }
+
+      salvarLocal(cfg);
+      const perfil = window.CorteFirebase && window.CorteFirebase.getPerfilCache ? window.CorteFirebase.getPerfilCache() : null;
+      if (db && perfil && perfil.empresaId) {
+        try {
+          await db.collection('configuracoes_corte').doc(perfil.empresaId).set(
+            {
+              ...cfg,
+              atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn('Configuração salva localmente; falha ao sincronizar nuvem:', err.message);
+        }
+      }
+      notificar('Configurações da serra e chapa salvas.', 'success');
+    });
+  }
+
+  window.initConfiguracoes = initConfiguracoes;
+  window.CorteConfig = {
+    PADRAO,
+    obterConfiguracao,
+    lerLocal,
+    salvarLocal
   };
 })();

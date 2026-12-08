@@ -65,7 +65,7 @@
     }
 
     try {
-      const resp = await fetch(`pages/${rota}.html?v=3`, { cache: 'no-store' });
+      const resp = await fetch(`pages/${rota}.html?v=5`, { cache: 'no-store' });
       if (!resp.ok) {
         throw new Error(`Arquivo pages/${rota}.html não encontrado (${resp.status}).`);
       }
@@ -110,7 +110,21 @@
     });
   }
 
+  function inicializarFallbackLogoCabecalho() {
+    const headerLogoImg = document.getElementById('headerLogoImg');
+    const brandLogoWrap = headerLogoImg ? headerLogoImg.closest('.brand-logo-wrap') : null;
+    if (!headerLogoImg || !brandLogoWrap) return;
+
+    const ativarFallback = () => brandLogoWrap.classList.add('is-fallback');
+    headerLogoImg.addEventListener('error', ativarFallback);
+
+    if (headerLogoImg.complete && headerLogoImg.naturalWidth === 0) {
+      ativarFallback();
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
+    inicializarFallbackLogoCabecalho();
     inicializarEventosNavegacao();
     if (window.AntiFlicker && typeof window.AntiFlicker.reveal === 'function') {
       window.AntiFlicker.reveal();

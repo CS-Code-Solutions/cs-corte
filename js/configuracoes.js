@@ -3,9 +3,10 @@
   const STORAGE_CFG_KEY = 'corte_config_serra_v1';
 
   const PADRAO = {
-    espessuraSerra: 3.5,
-    comprimentoChapa: 2750,
-    larguraChapa: 1850,
+    espessuraPadraoMm: 15,
+    serraKerfMm: 3.5,
+    comprimentoChapaPadraoMm: 2750,
+    larguraChapaPadraoMm: 1850,
     margemRefilo: 10
   };
 
@@ -17,11 +18,22 @@
 
   function normalizarConfig(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
+    const espPadrao = Number(src.espessuraPadraoMm ?? src.espessuraChapa ?? PADRAO.espessuraPadraoMm);
+    const serra = Number(src.serraKerfMm ?? src.espessuraSerra ?? PADRAO.serraKerfMm);
+    const comp = Number(src.comprimentoChapaPadraoMm ?? src.comprimentoChapa ?? PADRAO.comprimentoChapaPadraoMm);
+    const larg = Number(src.larguraChapaPadraoMm ?? src.larguraChapa ?? PADRAO.larguraChapaPadraoMm);
+    const refilo = Number(src.margemRefilo ?? PADRAO.margemRefilo);
+
     return {
-      espessuraSerra: Number(src.espessuraSerra) > 0 ? Number(src.espessuraSerra) : PADRAO.espessuraSerra,
-      comprimentoChapa: Number(src.comprimentoChapa) >= 200 ? Number(src.comprimentoChapa) : PADRAO.comprimentoChapa,
-      larguraChapa: Number(src.larguraChapa) >= 200 ? Number(src.larguraChapa) : PADRAO.larguraChapa,
-      margemRefilo: Number(src.margemRefilo) >= 0 ? Number(src.margemRefilo) : PADRAO.margemRefilo
+      espessuraPadraoMm: Number.isFinite(espPadrao) && espPadrao > 0 ? espPadrao : PADRAO.espessuraPadraoMm,
+      serraKerfMm: Number.isFinite(serra) && serra > 0 ? serra : PADRAO.serraKerfMm,
+      comprimentoChapaPadraoMm: Number.isFinite(comp) && comp >= 200 ? comp : PADRAO.comprimentoChapaPadraoMm,
+      larguraChapaPadraoMm: Number.isFinite(larg) && larg >= 200 ? larg : PADRAO.larguraChapaPadraoMm,
+      margemRefilo: Number.isFinite(refilo) && refilo >= 0 ? refilo : PADRAO.margemRefilo,
+      // Aliases para compatibilidade com módulos anteriores
+      espessuraSerra: Number.isFinite(serra) && serra > 0 ? serra : PADRAO.serraKerfMm,
+      comprimentoChapa: Number.isFinite(comp) && comp >= 200 ? comp : PADRAO.comprimentoChapaPadraoMm,
+      larguraChapa: Number.isFinite(larg) && larg >= 200 ? larg : PADRAO.larguraChapaPadraoMm
     };
   }
 
@@ -36,7 +48,7 @@
       const raw = localStorage.getItem(STORAGE_CFG_KEY);
       if (raw) return normalizarConfig(JSON.parse(raw));
     } catch (e) {}
-    return { ...PADRAO };
+    return normalizarConfig(PADRAO);
   }
 
   async function obterConfiguracao() {
@@ -45,7 +57,7 @@
     if (!db || !perfil || !perfil.empresaId) return local;
 
     try {
-      const doc = await db.collection('configuracoes_corte').doc(perfil.empresaId).get();
+      const doc = await db.collection('configuracoes').doc(perfil.empresaId).get();
       if (doc.exists) {
         const merged = normalizarConfig({ ...local, ...doc.data() });
         salvarLocal(merged);
@@ -62,9 +74,9 @@
     const elLarg = document.getElementById('cfgLarguraChapa');
     const elRefilo = document.getElementById('cfgMargemRefilo');
 
-    if (elSerra) elSerra.value = s.espessuraSerra;
-    if (elComp) elComp.value = s.comprimentoChapa;
-    if (elLarg) elLarg.value = s.larguraChapa;
+    if (elSerra) elSerra.value = s.serraKerfMm;
+    if (elComp) elComp.value = s.comprimentoChapaPadraoMm;
+    if (elLarg) elLarg.value = s.larguraChapaPadraoMm;
     if (elRefilo) elRefilo.value = s.margemRefilo;
   }
 
@@ -77,10 +89,12 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const atual = lerLocal();
       const cfg = normalizarConfig({
-        espessuraSerra: document.getElementById('cfgEspessuraSerra')?.value,
-        comprimentoChapa: document.getElementById('cfgComprimentoChapa')?.value,
-        larguraChapa: document.getElementById('cfgLarguraChapa')?.value,
+        espessuraPadraoMm: atual.espessuraPadraoMm,
+        serraKerfMm: document.getElementById('cfgEspessuraSerra')?.value,
+        comprimentoChapaPadraoMm: document.getElementById('cfgComprimentoChapa')?.value,
+        larguraChapaPadraoMm: document.getElementById('cfgLarguraChapa')?.value,
         margemRefilo: document.getElementById('cfgMargemRefilo')?.value
       });
 
@@ -88,9 +102,13 @@
       const perfil = window.CorteFirebase && window.CorteFirebase.getPerfilCache ? window.CorteFirebase.getPerfilCache() : null;
       if (db && perfil && perfil.empresaId) {
         try {
-          await db.collection('configuracoes_corte').doc(perfil.empresaId).set(
+          await db.collection('configuracoes').doc(perfil.empresaId).set(
             {
-              ...cfg,
+              espessuraPadraoMm: cfg.espessuraPadraoMm,
+              serraKerfMm: cfg.serraKerfMm,
+              larguraChapaPadraoMm: cfg.larguraChapaPadraoMm,
+              comprimentoChapaPadraoMm: cfg.comprimentoChapaPadraoMm,
+              margemRefilo: cfg.margemRefilo,
               atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
             },
             { merge: true }

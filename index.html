@@ -6,41 +6,79 @@
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>Plano de Corte — Marcenaria</title>
-  <script src="js/anti-flicker.js?v=2"></script>
-  <link rel="stylesheet" href="css/style.css?v=2" />
-  <script src="https://unpkg.com/lucide@latest" defer></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+  <script src="js/anti-flicker.js?v=3"></script>
+  <link rel="stylesheet" href="css/style.css?v=3" />
 </head>
 <body>
   <header class="app-header">
     <div class="app-header-inner">
       <div class="brand-box">
-        <img src="images/logo.png?v=1" alt="Logo do sistema" class="brand-logo" id="logo-cliente" />
+        <span class="brand-icon-badge" id="logo-cliente" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <line x1="20" y1="4" x2="8.12" y2="15.88" />
+            <line x1="14.47" y1="14.48" x2="20" y2="20" />
+            <line x1="8.12" y1="8.12" x2="12" y2="12" />
+          </svg>
+        </span>
         <span>Plano de Corte</span>
       </div>
 
       <nav class="nav-desktop" aria-label="Navegação principal">
         <button type="button" class="nav-tab is-active" data-route="plano-corte">
-          <i data-lucide="scissors"></i>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <line x1="20" y1="4" x2="8.12" y2="15.88" />
+            <line x1="14.47" y1="14.48" x2="20" y2="20" />
+            <line x1="8.12" y1="8.12" x2="12" y2="12" />
+          </svg>
           <span>Plano de Corte</span>
         </button>
+
         <button type="button" class="nav-tab" data-route="materiais">
-          <i data-lucide="layers"></i>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </svg>
           <span>Materiais</span>
         </button>
+
         <button type="button" class="nav-tab" data-route="configuracoes">
-          <i data-lucide="sliders-horizontal"></i>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14" />
+            <line x1="4" y1="10" x2="4" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12" y2="3" />
+            <line x1="20" y1="21" x2="20" y2="16" />
+            <line x1="20" y1="12" x2="20" y2="3" />
+            <line x1="1" y1="14" x2="7" y2="14" />
+            <line x1="9" y1="8" x2="15" y2="8" />
+            <line x1="17" y1="16" x2="23" y2="16" />
+          </svg>
           <span>Configurações</span>
         </button>
+
         <button type="button" class="nav-tab" data-route="historico">
-          <i data-lucide="history"></i>
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l4 2" />
+          </svg>
           <span>Histórico</span>
         </button>
       </nav>
 
       <div class="user-session-box">
         <span id="userNameDisplay">Operador</span>
-        <button type="button" class="btn-secondary btn-sm" id="btnLogout">Sair</button>
+        <button type="button" class="icon-power-btn" id="btnLogout" title="Sair do sistema" aria-label="Sair do sistema">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+            <line x1="12" y1="2" x2="12" y2="12" />
+          </svg>
+        </button>
       </div>
     </div>
   </header>
@@ -54,19 +92,46 @@
 
   <nav class="nav-mobile" aria-label="Navegação mobile">
     <button type="button" class="nav-tab is-active" data-route="plano-corte">
-      <i data-lucide="scissors"></i>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="6" cy="6" r="3" />
+        <circle cx="6" cy="18" r="3" />
+        <line x1="20" y1="4" x2="8.12" y2="15.88" />
+        <line x1="14.47" y1="14.48" x2="20" y2="20" />
+        <line x1="8.12" y1="8.12" x2="12" y2="12" />
+      </svg>
       <span>Corte</span>
     </button>
+
     <button type="button" class="nav-tab" data-route="materiais">
-      <i data-lucide="layers"></i>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </svg>
       <span>Materiais</span>
     </button>
+
     <button type="button" class="nav-tab" data-route="configuracoes">
-      <i data-lucide="sliders-horizontal"></i>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="4" y1="21" x2="4" y2="14" />
+        <line x1="4" y1="10" x2="4" y2="3" />
+        <line x1="12" y1="21" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12" y2="3" />
+        <line x1="20" y1="21" x2="20" y2="16" />
+        <line x1="20" y1="12" x2="20" y2="3" />
+        <line x1="1" y1="14" x2="7" y2="14" />
+        <line x1="9" y1="8" x2="15" y2="8" />
+        <line x1="17" y1="16" x2="23" y2="16" />
+      </svg>
       <span>Config.</span>
     </button>
+
     <button type="button" class="nav-tab" data-route="historico">
-      <i data-lucide="history"></i>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+        <path d="M12 7v5l4 2" />
+      </svg>
       <span>Histórico</span>
     </button>
   </nav>
@@ -80,18 +145,19 @@
     </a>
   </footer>
 
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="js/utils.js?v=2" defer></script>
-  <script src="js/firebase-config.js?v=2" defer></script>
-  <script src="js/auth.js?v=2" defer></script>
-  <script src="js/corte-engine.js?v=2" defer></script>
-  <script src="js/arquivos-corte.js?v=2" defer></script>
-  <script src="js/materiais.js?v=2" defer></script>
-  <script src="js/configuracoes.js?v=2" defer></script>
-  <script src="js/historico.js?v=2" defer></script>
-  <script src="js/plano-corte.js?v=2" defer></script>
-  <script src="js/router.js?v=2" defer></script>
+  <script src="js/utils.js?v=3" defer></script>
+  <script src="js/firebase-config.js?v=3" defer></script>
+  <script src="js/auth.js?v=3" defer></script>
+  <script src="js/corte-engine.js?v=3" defer></script>
+  <script src="js/arquivos-corte.js?v=3" defer></script>
+  <script src="js/materiais.js?v=3" defer></script>
+  <script src="js/configuracoes.js?v=3" defer></script>
+  <script src="js/historico.js?v=3" defer></script>
+  <script src="js/plano-corte.js?v=3" defer></script>
+  <script src="js/router.js?v=3" defer></script>
 </body>
 </html>

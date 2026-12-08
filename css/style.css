@@ -64,6 +64,41 @@ body {
   flex-shrink: 0;
 }
 
+.brand-logo-wrap {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.header-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.header-logo-fallback {
+  display: none;
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+.brand-logo-wrap.is-fallback .header-logo-img {
+  display: none;
+}
+
+.brand-logo-wrap.is-fallback .header-logo-fallback {
+  display: inline-block;
+}
+
 .icon-power-btn {
   width: 34px;
   height: 34px;
@@ -533,6 +568,26 @@ button:disabled {
 .auth-brand h1 {
   margin: 0.5rem 0 0.2rem;
   font-size: 1.3rem;
+}
+
+.auth-logo-box {
+  width: 86px;
+  height: 86px;
+  margin: 0 auto 0.65rem;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--border-color);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .form-stack {

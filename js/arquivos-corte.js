@@ -77,7 +77,7 @@
     });
   }
 
-  function mapearPecas(registros) {
+  function mapearPecas(registros, origemArquivo) {
     const pecasValidas = [];
     const pecasInvalidas = [];
 
@@ -96,12 +96,12 @@
       const qtdBruta = reg.quantidade ?? reg.qtd ?? reg.qtde ?? reg.quant ?? reg.qty ?? 1;
       const quantidade = parseInt(parseNumero(qtdBruta), 10);
       const material = String(
-        reg.material || reg.mat || reg.chapa || reg.mdf || 'MDF'
-      ).trim() || 'MDF';
+        reg.material || reg.mat || reg.chapa || reg.mdf || ''
+      ).trim();
 
       if (!Number.isFinite(comprimento) || comprimento <= 0 || !Number.isFinite(largura) || largura <= 0) {
         pecasInvalidas.push({
-          id: `${id} (Linha ${linhaNum})`,
+          id: `${id} (${origemArquivo} · L${linhaNum})`,
           motivo: 'Comprimento ou largura inválidos/zerados.'
         });
         return;
@@ -109,7 +109,7 @@
 
       if (!Number.isFinite(quantidade) || quantidade <= 0) {
         pecasInvalidas.push({
-          id: `${id} (Linha ${linhaNum})`,
+          id: `${id} (${origemArquivo} · L${linhaNum})`,
           motivo: 'Quantidade inválida.'
         });
         return;
@@ -120,7 +120,8 @@
         comprimento,
         largura,
         quantidade,
-        material
+        material,
+        origem: origemArquivo
       });
     });
 
@@ -150,7 +151,8 @@
       throw new Error('Nenhum ficheiro selecionado.');
     }
 
-    const nomeLower = String(file.name || '').toLowerCase();
+    const nomeArquivo = String(file.name || 'arquivo');
+    const nomeLower = nomeArquivo.toLowerCase();
     const extensaoValida =
       nomeLower.endsWith('.csv') ||
       nomeLower.endsWith('.xls') ||
@@ -158,7 +160,7 @@
       nomeLower.endsWith('.txt');
 
     if (!extensaoValida) {
-      throw new Error('Formato não suportado. Utilize ficheiros .CSV, .XLS ou .XLSX.');
+      throw new Error(`Formato não suportado em "${nomeArquivo}". Utilize .CSV, .XLS ou .XLSX.`);
     }
 
     const ehPlanilhaExcel = nomeLower.endsWith('.xls') || nomeLower.endsWith('.xlsx');
@@ -168,7 +170,7 @@
       const wb = window.XLSX.read(buffer, { type: 'array' });
       const primeiraAba = wb.SheetNames[0];
       if (!primeiraAba) {
-        throw new Error('A planilha não possui abas com dados.');
+        throw new Error(`A planilha "${nomeArquivo}" não possui abas com dados.`);
       }
       const linhasBrutas = window.XLSX.utils.sheet_to_json(wb.Sheets[primeiraAba], {
         defval: '',
@@ -184,12 +186,40 @@
         return obj;
       });
 
-      return mapearPecas(registros);
+      return mapearPecas(registros, nomeArquivo);
     }
 
     const texto = await lerTextoArquivo(file);
     const registros = converterLinhasCSVParaObjetos(texto);
-    return mapearPecas(registros);
+    return mapearPecas(registros, nomeArquivo);
+  }
+
+  async function lerMultiplosArquivosPecas(fileList) {
+    const arquivos = Array.from(fileList || []);
+    if (arquivos.length === 0) {
+      throw new Error('Nenhum ficheiro selecionado.');
+    }
+
+    const todasValidas = [];
+    const todasInvalidas = [];
+    const resumoArquivos = [];
+
+    for (const file of arquivos) {
+      const res = await lerArquivoPecas(file);
+      todasValidas.push(...res.pecasValidas);
+      todasInvalidas.push(...res.pecasInvalidas);
+      resumoArquivos.push({
+        nome: file.name,
+        totalPecas: res.pecasValidas.reduce((acc, p) => acc + (p.quantidade || 1), 0),
+        linhasInvalidas: res.pecasInvalidas.length
+      });
+    }
+
+    return {
+      pecasValidas: todasValidas,
+      pecasInvalidas: todasInvalidas,
+      arquivos: resumoArquivos
+    };
   }
 
   function gerarConteudoPTX(plano) {
@@ -197,6 +227,7 @@
     linhas.push(`; PROJETO: ${plano.titulo || 'Plano de Corte'}`);
     linhas.push(`; SERRA (KERF): ${plano.configuracao.espessuraSerra} mm`);
     linhas.push(`; REFILO: ${plano.configuracao.margemRefilo} mm`);
+    linhas.push(`; SENTIDO CHAPA: ${plano.configuracao.sentidoChapa || 'padrao'}`);
     linhas.push('');
 
     (plano.grupos || []).forEach((grupo) => {
@@ -236,6 +267,7 @@
 
   window.CorteArquivos = {
     lerArquivoPecas,
+    lerMultiplosArquivosPecas,
     gerarConteudoPTX,
     baixarArquivoPTX
   };

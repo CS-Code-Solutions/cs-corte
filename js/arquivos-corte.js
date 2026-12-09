@@ -8,6 +8,14 @@
       .replace(/[^a-z0-9]/g, '');
   }
 
+  function normalizarValorSimples(valor) {
+    return String(valor ?? '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
   function parseNumero(valor) {
     if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;
     const limpo = String(valor ?? '')
@@ -77,6 +85,59 @@
     });
   }
 
+  function interpretarVeioRegistro(reg) {
+    const bruto = normalizarValorSimples(
+      reg.veio ??
+        reg.grao ??
+        reg.sentido ??
+        reg.sentidoveio ??
+        reg.sentidograo ??
+        reg.bloqueargiro ??
+        reg.travarveio ??
+        ''
+    );
+
+    const valoresAtivos = new Set([
+      'sim',
+      's',
+      'true',
+      '1',
+      'yes',
+      'y',
+      'travado',
+      'fixo',
+      'veio',
+      'grao',
+      'comprimento',
+      'comp',
+      'largura',
+      'larg',
+      'v',
+      'h',
+      'vertical',
+      'horizontal'
+    ]);
+
+    const respeitarVeio = valoresAtivos.has(bruto);
+    let orientacaoVeio = 'livre';
+
+    if (respeitarVeio) {
+      if (bruto === 'largura' || bruto === 'larg' || bruto === 'h' || bruto === 'horizontal') {
+        orientacaoVeio = 'largura';
+      } else {
+        orientacaoVeio = 'comprimento';
+      }
+    }
+
+    return {
+      veio: String(
+        reg.veio ?? reg.grao ?? reg.sentido ?? reg.sentidoveio ?? reg.travarveio ?? ''
+      ).trim(),
+      respeitarVeio,
+      orientacaoVeio
+    };
+  }
+
   function mapearPecas(registros, origemArquivo) {
     const pecasValidas = [];
     const pecasInvalidas = [];
@@ -101,6 +162,7 @@
       const op = String(
         reg.op || reg.ordem || reg.ordemproducao || reg.os || reg.pedido || ''
       ).trim();
+      const infoVeio = interpretarVeioRegistro(reg);
 
       if (!Number.isFinite(comprimento) || comprimento <= 0 || !Number.isFinite(largura) || largura <= 0) {
         pecasInvalidas.push({
@@ -125,6 +187,9 @@
         quantidade,
         material,
         op,
+        veio: infoVeio.veio,
+        respeitarVeio: infoVeio.respeitarVeio,
+        orientacaoVeio: infoVeio.orientacaoVeio,
         origem: origemArquivo
       });
     });
@@ -232,6 +297,7 @@
     linhas.push(`; SERRA (KERF): ${plano.configuracao.espessuraSerra} mm`);
     linhas.push(`; REFILO: ${plano.configuracao.margemRefilo} mm`);
     linhas.push(`; SENTIDO CHAPA: ${plano.configuracao.sentidoChapa || 'padrao'}`);
+    linhas.push(`; SENTIDO VEIO: ${plano.configuracao.sentidoVeio || 'livre'}`);
     linhas.push('');
 
     (plano.grupos || []).forEach((grupo) => {
@@ -240,11 +306,12 @@
         linhas.push(`CHAPA ${idx + 1}: L=${chapa.largura} C=${chapa.comprimento} E=${chapa.espessuraChapa}`);
         (chapa.pecas || []).forEach((peca) => {
           const rot = peca.rotacionada ? 'ROT=1' : 'ROT=0';
+          const veioTag = peca.respeitarVeio ? ' VEIO=1' : '';
           const tag = peca.rotulo ? `TAG=${peca.rotulo} ` : '';
           const opInfo = peca.op ? ` OP=${peca.op}` : '';
           const arqInfo = peca.origem ? ` ARQ="${peca.origem}"` : '';
           linhas.push(
-            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}${opInfo}${arqInfo}`
+            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}${veioTag}${opInfo}${arqInfo}`
           );
         });
         (chapa.sequenciaCortes || []).forEach((passo, pIdx) => {

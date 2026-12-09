@@ -689,20 +689,6 @@
       }
     }
 
-    // Impede que o candidato invada áreas de sobra/retalho já consolidadas
-    const retalhos = chapa.retalhos || [];
-    for (let j = 0; j < retalhos.length; j++) {
-      const r = retalhos[j];
-      const rx = Number(r.x || 0);
-      const ry = Number(r.y || 0);
-      const rw = Number(r.largura || 0);
-      const rh = Number(r.comprimento || 0);
-
-      if (retangulosColidem(candX, candY, larg, comp, rx, ry, rw, rh, 0)) {
-        return true;
-      }
-    }
-
     return false;
   }
 
@@ -779,7 +765,6 @@
           const ow = Math.round(Number(p.largura || 0));
           const oh = Math.round(Number(p.comprimento || 0));
 
-          // Mesma faixa vertical: evitar degrau/dente no topo, na base ou encostado
           const mesmaFaixaY = cy < oy + oh + serra && cy + comp + serra > oy;
           if (mesmaFaixaY) {
             const encostadaX =
@@ -800,7 +785,6 @@
             }
           }
 
-          // Mesma coluna horizontal: evitar degrau/dente lateral ou na extremidade
           const mesmaColunaX = cx < ox + ow + serra && cx + larg + serra > ox;
           if (mesmaColunaX) {
             const encostadaY =
@@ -1240,7 +1224,7 @@
     );
 
     if (!encaixe.valido) {
-      notificar('A peça com essas dimensões não cabe sem sobrepor outras peças, retalhos ou ultrapassar a chapa.', 'warning');
+      notificar('A peça com essas dimensões não cabe sem sobrepor outras peças ou ultrapassar a chapa.', 'warning');
       return;
     }
 

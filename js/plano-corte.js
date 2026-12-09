@@ -21,6 +21,10 @@
   let mapaCoresChave = new Map();
   let timerRecalculo = null;
 
+  // Estado de seleção e edição manual de peças na pré-visualização
+  let pecaSelecionada = null; // { grupoIdx, chapaIdx, pecaIdx }
+  let arrasteAtivo = null; // { grupoIdx, chapaIdx, pecaIdx, svgEl, inicioSvgX, inicioSvgY, origX, origY, moveu }
+
   function notificar(msg, tipo = 'info') {
     if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
       window.CorteUtils.mostrarToast(msg, tipo);
@@ -387,6 +391,175 @@
     };
   }
 
+  function recalcularMetricasChapa(chapa) {
+    if (!chapa) return;
+    const areaChapa = Math.max(1, Number(chapa.largura || 1) * Number(chapa.comprimento || 1));
+    const areaPecas = (chapa.pecas || []).reduce(
+      (acc, p) => acc + Number(p.largura || 0) * Number(p.comprimento || 0),
+      0
+    );
+    chapa.aproveitamento = Math.min(100, Math.max(0, (areaPecas / areaChapa) * 100));
+
+    // Atualiza sequência de cortes resumida para refletir posições atuais
+    chapa.sequenciaCortes = (chapa.pecas || []).map((p, idx) => {
+      const rotInfo = p.rotacionada ? ' (90°)' : '';
+      return `Corte/Posição ${idx + 1}: ${p.id} em X=${Math.round(p.x)}mm, Y=${Math.round(p.y)}mm (${Math.round(p.largura)}×${Math.round(p.comprimento)}mm${rotInfo})`;
+    });
+  }
+
+  function recalcularMetricasPlano(plano) {
+    if (!plano || !Array.isArray(plano.grupos)) return;
+    let totalChapas = 0;
+    let totalPecasAlocadas = 0;
+    let somaAprov = 0;
+
+    plano.grupos.forEach((grp) => {
+      (grp.chapas || []).forEach((chapa) => {
+        recalcularMetricasChapa(chapa);
+        totalChapas += 1;
+        totalPecasAlocadas += (chapa.pecas || []).length;
+        somaAprov += Number(chapa.aproveitamento || 0);
+      });
+    });
+
+    plano.totalChapas = totalChapas;
+    plano.totalPecasAlocadas = totalPecasAlocadas;
+    plano.aproveitamentoMedio = totalChapas > 0 ? somaAprov / totalChapas : 0;
+  }
+
+  function obterPecaSelecionadaObj() {
+    if (!pecaSelecionada || !ultimoPlanoCalculado?.grupos) return null;
+    const grp = ultimoPlanoCalculado.grupos[pecaSelecionada.grupoIdx];
+    const chapa = grp?.chapas?.[pecaSelecionada.chapaIdx];
+    const peca = chapa?.pecas?.[pecaSelecionada.pecaIdx];
+    if (!grp || !chapa || !peca) return null;
+    return { grp, chapa, peca };
+  }
+
+  function renderizarPainelEdicaoPeca() {
+    const painel = document.getElementById('painelEdicaoPecaContainer');
+    if (!painel) return;
+
+    const sel = obterPecaSelecionadaObj();
+    if (!sel) {
+      painel.classList.add('hidden');
+      painel.innerHTML = '';
+      return;
+    }
+
+    const { chapa, peca } = sel;
+    painel.classList.remove('hidden');
+    painel.innerHTML = `
+      <div class="paginador-inner" style="flex-direction:column;align-items:stretch;gap:0.75rem;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
+          <div>
+            <strong>Peça selecionada:</strong> ${escapar(peca.id)}
+            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm)</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="btnFecharSelecaoPeca">Desmarcar</button>
+        </div>
+
+        <div class="grid-form-4">
+          <div class="field-group">
+            <label for="editPecaX">Posição X (mm)</label>
+            <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
+          </div>
+
+          <div class="field-group">
+            <label for="editPecaY">Posição Y (mm)</label>
+            <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
+          </div>
+
+          <div class="field-group">
+            <label for="editPecaLarg">Largura / Linha Corte (mm)</label>
+            <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
+          </div>
+
+          <div class="field-group">
+            <label for="editPecaComp">Comprimento / Linha Corte (mm)</label>
+            <input type="number" id="editPecaComp" step="1" min="10" value="${Math.round(Number(peca.comprimento || 100))}" />
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end;">
+          <button type="button" class="btn-secondary btn-sm" id="btnGirarPeca90">Girar 90°</button>
+          <button type="button" class="btn-primary btn-sm" id="btnAplicarEdicaoPeca">Aplicar Alteração</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function aplicarEdicaoPecaViaInputs() {
+    const sel = obterPecaSelecionadaObj();
+    if (!sel) return;
+    const { chapa, peca } = sel;
+
+    const novoX = Number(document.getElementById('editPecaX')?.value ?? peca.x);
+    const novoY = Number(document.getElementById('editPecaY')?.value ?? peca.y);
+    const novaLarg = Number(document.getElementById('editPecaLarg')?.value ?? peca.largura);
+    const novoComp = Number(document.getElementById('editPecaComp')?.value ?? peca.comprimento);
+
+    if (!Number.isFinite(novaLarg) || novaLarg < 10 || !Number.isFinite(novoComp) || novoComp < 10) {
+      notificar('Informe largura e comprimento válidos (mínimo 10 mm).', 'warning');
+      return;
+    }
+
+    const maxX = Math.max(0, Number(chapa.largura || 1850) - novaLarg);
+    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - novoComp);
+
+    peca.largura = novaLarg;
+    peca.comprimento = novoComp;
+    peca.x = Math.max(0, Math.min(maxX, Number.isFinite(novoX) ? novoX : 0));
+    peca.y = Math.max(0, Math.min(maxY, Number.isFinite(novoY) ? novoY : 0));
+
+    recalcularMetricasPlano(ultimoPlanoCalculado);
+    renderizarResumo(ultimoPlanoCalculado);
+    renderizarChapas(ultimoPlanoCalculado);
+    renderizarPainelEdicaoPeca();
+    notificar(`Peça ${peca.id} atualizada na chapa.`, 'success');
+  }
+
+  function girarPecaSelecionada90() {
+    const sel = obterPecaSelecionadaObj();
+    if (!sel) return;
+    const { chapa, peca } = sel;
+
+    if (peca.respeitarVeio) {
+      notificar('Esta peça está configurada para manter o sentido do veio.', 'warning');
+      return;
+    }
+
+    const largAntiga = Number(peca.largura || 0);
+    const compAntigo = Number(peca.comprimento || 0);
+
+    if (compAntigo > Number(chapa.largura || 0) || largAntiga > Number(chapa.comprimento || 0)) {
+      notificar('A peça girada excede as dimensões da chapa.', 'warning');
+      return;
+    }
+
+    peca.largura = compAntigo;
+    peca.comprimento = largAntiga;
+    peca.rotacionada = !peca.rotacionada;
+    peca.x = Math.max(0, Math.min(Number(chapa.largura || 0) - peca.largura, Number(peca.x || 0)));
+    peca.y = Math.max(0, Math.min(Number(chapa.comprimento || 0) - peca.comprimento, Number(peca.y || 0)));
+
+    recalcularMetricasPlano(ultimoPlanoCalculado);
+    renderizarResumo(ultimoPlanoCalculado);
+    renderizarChapas(ultimoPlanoCalculado);
+    renderizarPainelEdicaoPeca();
+    notificar(`Peça ${peca.id} girada 90°.`, 'info');
+  }
+
+  function converterClienteParaSvg(svgEl, clientX, clientY) {
+    const pt = svgEl.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const ctm = svgEl.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  }
+
   function renderizarPaginadorAlternativas(plano) {
     const box = document.getElementById('paginadorAlternativasContainer');
     if (!box) return;
@@ -481,27 +654,37 @@
           <p>Nenhuma peça válida encontrada para gerar o plano de corte.</p>
         </div>
       `;
+      renderizarPainelEdicaoPeca();
       return;
     }
 
     const htmlGrupos = plano.grupos
-      .map((grupo) => {
+      .map((grupo, gIdx) => {
         const cardsChapas = (grupo.chapas || [])
           .map((chapa, idx) => {
             const chavesPresentes = new Set();
 
             const rectsPecas = (chapa.pecas || [])
-              .map((peca) => {
+              .map((peca, pIdx) => {
                 const chaveCor = obterChaveCorPeca(peca);
                 chavesPresentes.add(chaveCor);
                 const cor = obterCorPorChave(chaveCor);
+                const estaSelecionada =
+                  pecaSelecionada &&
+                  pecaSelecionada.grupoIdx === gIdx &&
+                  pecaSelecionada.chapaIdx === idx &&
+                  pecaSelecionada.pecaIdx === pIdx;
+
+                const strokeCor = estaSelecionada ? '#0f172a' : cor.stroke;
+                const strokeLarg = estaSelecionada ? '8' : '4';
                 const sufixoVeio = peca.respeitarVeio ? ' [VEIO]' : '';
                 const baseTexto = peca.rotulo ? `${peca.rotulo} · ${peca.id}` : peca.id;
                 const texto = `${baseTexto}${sufixoVeio}`;
+
                 return `
-                  <g>
-                    <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="4" />
-                    <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="44" fill="#141b24" font-family="sans-serif">${escapar(texto)}</text>
+                  <g class="peca-svg-grupo" data-grupo-idx="${gIdx}" data-chapa-idx="${idx}" data-peca-idx="${pIdx}" style="cursor:grab;">
+                    <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${cor.fill}" stroke="${strokeCor}" stroke-width="${strokeLarg}" />
+                    <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="44" fill="#141b24" font-family="sans-serif" pointer-events="none">${escapar(texto)}</text>
                   </g>
                 `;
               })
@@ -510,7 +693,7 @@
             const rectsRetalhos = (chapa.retalhos || [])
               .map(
                 (ret) => `
-                  <g>
+                  <g pointer-events="none">
                     <rect x="${ret.x}" y="${ret.y}" width="${ret.largura}" height="${ret.comprimento}" fill="#fef3c7" stroke="#b45309" stroke-width="4" stroke-dasharray="18 10" />
                     <text x="${ret.x + ret.largura / 2}" y="${ret.y + ret.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="38" fill="#92400e" font-family="sans-serif">${escapar(ret.id)}</text>
                   </g>
@@ -552,7 +735,7 @@
                 }
                 <div class="chapa-body-grid">
                   <div class="chapa-svg-wrapper">
-                    <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
+                    <svg class="chapa-svg" data-chapa-svg="1" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
                       <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
                       ${rectsPecas}
                       ${rectsRetalhos}
@@ -587,6 +770,89 @@
       .join('');
 
     container.innerHTML = htmlGrupos;
+    renderizarPainelEdicaoPeca();
+  }
+
+  function configurarEventosInterativosSVG(container) {
+    if (!container || container.dataset.svgInterativoBound === '1') return;
+    container.dataset.svgInterativoBound = '1';
+
+    container.addEventListener('pointerdown', (e) => {
+      const grupoPeca = e.target.closest('.peca-svg-grupo');
+      const svgEl = e.target.closest('svg[data-chapa-svg]');
+      if (!grupoPeca || !svgEl) return;
+
+      const grupoIdx = Number(grupoPeca.getAttribute('data-grupo-idx'));
+      const chapaIdx = Number(grupoPeca.getAttribute('data-chapa-idx'));
+      const pecaIdx = Number(grupoPeca.getAttribute('data-peca-idx'));
+
+      const peca = ultimoPlanoCalculado?.grupos?.[grupoIdx]?.chapas?.[chapaIdx]?.pecas?.[pecaIdx];
+      if (!peca) return;
+
+      pecaSelecionada = { grupoIdx, chapaIdx, pecaIdx };
+      const ptSvg = converterClienteParaSvg(svgEl, e.clientX, e.clientY);
+
+      arrasteAtivo = {
+        grupoIdx,
+        chapaIdx,
+        pecaIdx,
+        svgEl,
+        inicioSvgX: ptSvg.x,
+        inicioSvgY: ptSvg.y,
+        origX: Number(peca.x || 0),
+        origY: Number(peca.y || 0),
+        moveu: false
+      };
+
+      renderizarChapas(ultimoPlanoCalculado);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!arrasteAtivo || !ultimoPlanoCalculado) return;
+      const { grupoIdx, chapaIdx, pecaIdx, svgEl, inicioSvgX, inicioSvgY, origX, origY } = arrasteAtivo;
+      const chapa = ultimoPlanoCalculado?.grupos?.[grupoIdx]?.chapas?.[chapaIdx];
+      const peca = chapa?.pecas?.[pecaIdx];
+      if (!chapa || !peca || !svgEl) return;
+
+      const ptSvg = converterClienteParaSvg(svgEl, e.clientX, e.clientY);
+      const dx = ptSvg.x - inicioSvgX;
+      const dy = ptSvg.y - inicioSvgY;
+
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        arrasteAtivo.moveu = true;
+      }
+
+      const maxX = Math.max(0, Number(chapa.largura || 1850) - Number(peca.largura || 0));
+      const maxY = Math.max(0, Number(chapa.comprimento || 2750) - Number(peca.comprimento || 0));
+
+      peca.x = Math.round(Math.max(0, Math.min(maxX, origX + dx)));
+      peca.y = Math.round(Math.max(0, Math.min(maxY, origY + dy)));
+
+      const rectEl = svgEl.querySelectorAll('.peca-svg-grupo')[pecaIdx]?.querySelector('rect');
+      const textEl = svgEl.querySelectorAll('.peca-svg-grupo')[pecaIdx]?.querySelector('text');
+      if (rectEl) {
+        rectEl.setAttribute('x', String(peca.x));
+        rectEl.setAttribute('y', String(peca.y));
+      }
+      if (textEl) {
+        textEl.setAttribute('x', String(peca.x + peca.largura / 2));
+        textEl.setAttribute('y', String(peca.y + peca.comprimento / 2));
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!arrasteAtivo) return;
+      const moveu = arrasteAtivo.moveu;
+      arrasteAtivo = null;
+
+      if (moveu && ultimoPlanoCalculado) {
+        recalcularMetricasPlano(ultimoPlanoCalculado);
+        renderizarResumo(ultimoPlanoCalculado);
+        renderizarChapas(ultimoPlanoCalculado);
+      } else {
+        renderizarPainelEdicaoPeca();
+      }
+    });
   }
 
   async function consolidarERecalcular(exibirToast = false) {
@@ -601,6 +867,7 @@
 
     if (loteArquivos.length === 0) {
       ultimoPlanoCalculado = null;
+      pecaSelecionada = null;
       indiceAlternativaAtual = 0;
       renderizarAlertas([]);
       renderizarPaginadorAlternativas(null);
@@ -673,6 +940,7 @@
       });
     });
 
+    pecaSelecionada = null;
     indiceAlternativaAtual = 0;
     const altInicial = obterAlternativaAtiva(resultadoBase);
     const plano = aplicarAlternativaNoPlano(resultadoBase, altInicial);
@@ -715,6 +983,7 @@
     const novoIndice = Math.max(0, Math.min(total - 1, indiceAlternativaAtual + delta));
     if (novoIndice === indiceAlternativaAtual) return;
 
+    pecaSelecionada = null;
     indiceAlternativaAtual = novoIndice;
     const alt = ultimoPlanoCalculado.alternativas[indiceAlternativaAtual];
     ultimoPlanoCalculado = aplicarAlternativaNoPlano(ultimoPlanoCalculado, alt);
@@ -784,6 +1053,7 @@
 
   function limparArquivos() {
     loteArquivos = [];
+    pecaSelecionada = null;
     mapaMetaPecas = new Map();
     mapaCoresChave = new Map();
     const inputArquivo = document.getElementById('inputArquivoPecas');
@@ -850,6 +1120,8 @@
 
   function initPlanoCorte() {
     ultimoPlanoCalculado = null;
+    pecaSelecionada = null;
+    arrasteAtivo = null;
     indiceAlternativaAtual = 0;
     loteArquivos = [];
     mapaMetaPecas = new Map();
@@ -868,6 +1140,30 @@
     const inputMult = document.getElementById('multiplicadorLoteOtimizacao');
     const listaBox = document.getElementById('listaArquivosCarregados');
     const paginadorBox = document.getElementById('paginadorAlternativasContainer');
+    const previewBox = document.getElementById('previewChapasContainer');
+
+    // Cria painel de edição da peça selecionada logo acima da prévia de chapas
+    if (previewBox && !document.getElementById('painelEdicaoPecaContainer')) {
+      const divEdicao = document.createElement('div');
+      divEdicao.id = 'painelEdicaoPecaContainer';
+      divEdicao.className = 'card-panel paginador-box hidden';
+      previewBox.parentNode.insertBefore(divEdicao, previewBox);
+
+      divEdicao.addEventListener('click', (e) => {
+        if (e.target.closest('#btnFecharSelecaoPeca')) {
+          pecaSelecionada = null;
+          renderizarChapas(ultimoPlanoCalculado);
+        } else if (e.target.closest('#btnGirarPeca90')) {
+          girarPecaSelecionada90();
+        } else if (e.target.closest('#btnAplicarEdicaoPeca')) {
+          aplicarEdicaoPecaViaInputs();
+        }
+      });
+    }
+
+    if (previewBox) {
+      configurarEventosInterativosSVG(previewBox);
+    }
 
     if (btnCalc) {
       btnCalc.addEventListener('click', () => consolidarERecalcular(true));

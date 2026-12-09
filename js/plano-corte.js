@@ -44,6 +44,8 @@
   let pecaCopiada = null;
   let pilhaDesfazer = [];
   let arrasteAtivo = null;
+  let arrasteFlutuanteAtivo = null;
+  let posicaoFlutuante = { left: null, top: null };
 
   function notificar(msg, tipo = 'info') {
     if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
@@ -968,20 +970,47 @@
     const pad = Math.max(w, h) * 0.14;
     const vbW = w + pad * 2;
     const vbH = h + pad * 2;
-    const fontSize = Math.max(16, Math.min(w, h) * 0.24);
+    const fontSize = Math.max(18, Math.min(w, h) * 0.25);
 
     return `
-      <div style="min-width:148px;max-width:170px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:0.55rem;display:flex;flex-direction:column;align-items:center;gap:0.35rem;flex-shrink:0;">
-        <div style="font-size:0.72rem;font-weight:600;color:#334155;">Miniatura da peça</div>
-        <svg viewBox="0 0 ${vbW} ${vbH}" style="width:124px;height:96px;background:#ffffff;border:1px dashed #cbd5e1;border-radius:6px;" role="img" aria-label="Miniatura de ${escapar(peca.id)}">
+      <div style="width:100%;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:0.65rem;display:flex;flex-direction:column;align-items:center;gap:0.35rem;">
+        <div style="font-size:0.74rem;font-weight:600;color:#334155;">Miniatura da peça</div>
+        <svg viewBox="0 0 ${vbW} ${vbH}" style="width:100%;max-width:190px;height:122px;background:#ffffff;border:1px dashed #cbd5e1;border-radius:6px;" role="img" aria-label="Miniatura de ${escapar(peca.id)}">
           <rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="${Math.max(2, Math.min(w, h) * 0.03)}" />
           <text x="${pad + w / 2}" y="${pad + h / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}" fill="#0f172a" font-family="sans-serif">${Math.round(w)}×${Math.round(h)}</text>
         </svg>
-        <div style="font-size:0.7rem;color:#475569;text-align:center;line-height:1.25;">
+        <div style="font-size:0.72rem;color:#475569;text-align:center;line-height:1.25;">
           ${Math.round(w)} × ${Math.round(h)} mm${peca.rotacionada ? ' • 90°' : ''}${peca.respeitarVeio ? ' • [VEIO]' : ''}
         </div>
       </div>
     `;
+  }
+
+  function aplicarPosicaoFlutuante(painel) {
+    if (!painel) return;
+    const vw = window.innerWidth || 1024;
+    const vh = window.innerHeight || 768;
+    const w = painel.offsetWidth || 268;
+    const h = painel.offsetHeight || 420;
+
+    if (posicaoFlutuante.left === null || posicaoFlutuante.top === null) {
+      posicaoFlutuante.left = Math.max(12, vw - w - 20);
+      posicaoFlutuante.top = Math.max(12, Math.round((vh - h) / 2));
+    }
+
+    posicaoFlutuante.left = Math.max(8, Math.min(vw - w - 8, posicaoFlutuante.left));
+    posicaoFlutuante.top = Math.max(8, Math.min(vh - h - 8, posicaoFlutuante.top));
+
+    painel.style.position = 'fixed';
+    painel.style.left = `${Math.round(posicaoFlutuante.left)}px`;
+    painel.style.top = `${Math.round(posicaoFlutuante.top)}px`;
+    painel.style.right = 'auto';
+    painel.style.bottom = 'auto';
+    painel.style.width = '268px';
+    painel.style.maxWidth = 'calc(100vw - 16px)';
+    painel.style.zIndex = '950';
+    painel.style.margin = '0';
+    painel.style.boxShadow = '0 14px 32px rgba(15, 23, 42, 0.22)';
   }
 
   function renderizarPainelEdicaoPeca() {
@@ -998,50 +1027,95 @@
     const { chapa, peca } = sel;
     painel.classList.remove('hidden');
     painel.innerHTML = `
-      <div class="paginador-inner" style="flex-direction:column;align-items:stretch;gap:0.75rem;">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
-          <div>
-            <strong>Peça selecionada:</strong> ${escapar(peca.id)}
-            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm) • [R] Girar • [Del] Excluir • [Ctrl+C/V] • [Ctrl+Z]</span>
+      <div style="display:flex;flex-direction:column;gap:0.7rem;">
+        <div id="cabecalhoFlutuantePeca" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding-bottom:0.5rem;border-bottom:1px solid #e2e8f0;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;" title="Arraste para mover este card pela tela">
+          <div style="line-height:1.25;">
+            <div style="font-size:0.84rem;font-weight:700;color:#0f172a;">⋮⋮ ${escapar(peca.id)}</div>
+            <div style="font-size:0.7rem;color:#64748b;">Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura}×${chapa.comprimento})</div>
           </div>
-          <button type="button" class="btn-secondary btn-sm" id="btnFecharSelecaoPeca">Desmarcar</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnFecharSelecaoPeca" style="padding:0.2rem 0.5rem;font-size:0.72rem;">×</button>
         </div>
 
-        <div style="display:flex;flex-wrap:wrap;gap:0.9rem;align-items:flex-start;">
-          ${gerarMiniaturaPecaSVG(peca)}
+        ${gerarMiniaturaPecaSVG(peca)}
 
-          <div style="flex:1 1 280px;display:flex;flex-direction:column;gap:0.75rem;">
-            <div class="grid-form-4">
-              <div class="field-group">
-                <label for="editPecaX">Posição X (mm)</label>
-                <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
-              </div>
-
-              <div class="field-group">
-                <label for="editPecaY">Posição Y (mm)</label>
-                <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
-              </div>
-
-              <div class="field-group">
-                <label for="editPecaLarg">Largura (mm)</label>
-                <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
-              </div>
-
-              <div class="field-group">
-                <label for="editPecaComp">Comprimento (mm)</label>
-                <input type="number" id="editPecaComp" step="1" min="10" value="${Math.round(Number(peca.comprimento || 100))}" />
-              </div>
-            </div>
-
-            <div style="display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end;">
-              <button type="button" class="btn-secondary btn-sm" id="btnGirarPeca90">Girar 90° (R)</button>
-              <button type="button" class="btn-secondary btn-sm" id="btnExcluirPecaSel">Excluir (Del)</button>
-              <button type="button" class="btn-primary btn-sm" id="btnAplicarEdicaoPeca">Aplicar Medidas</button>
-            </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.55rem;">
+          <div class="field-group">
+            <label for="editPecaX" style="font-size:0.72rem;">X (mm)</label>
+            <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
           </div>
+
+          <div class="field-group">
+            <label for="editPecaY" style="font-size:0.72rem;">Y (mm)</label>
+            <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
+          </div>
+
+          <div class="field-group">
+            <label for="editPecaLarg" style="font-size:0.72rem;">Largura (mm)</label>
+            <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
+          </div>
+
+          <div class="field-group">
+            <label for="editPecaComp" style="font-size:0.72rem;">Comprimento (mm)</label>
+            <input type="number" id="editPecaComp" step="1" min="10" value="${Math.round(Number(peca.comprimento || 100))}" />
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;">
+          <button type="button" class="btn-secondary btn-sm" id="btnGirarPeca90" style="flex:1 1 auto;">Girar 90° (R)</button>
+          <button type="button" class="btn-secondary btn-sm" id="btnExcluirPecaSel" style="flex:1 1 auto;">Excluir (Del)</button>
+        </div>
+
+        <button type="button" class="btn-primary btn-sm" id="btnAplicarEdicaoPeca" style="width:100%;">Aplicar Medidas</button>
+
+        <div style="font-size:0.68rem;color:#64748b;text-align:center;">
+          Atalhos: [Ctrl+C/V] • [Ctrl+Z] • [Setas]
         </div>
       </div>
     `;
+
+    aplicarPosicaoFlutuante(painel);
+  }
+
+  function configurarArrastePainelFlutuante(painel) {
+    if (!painel || painel.dataset.flutuanteArrasteBound === '1') return;
+    painel.dataset.flutuanteArrasteBound = '1';
+
+    painel.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest('#cabecalhoFlutuantePeca');
+      if (!handle || e.target.closest('button')) return;
+
+      e.preventDefault();
+      const rect = painel.getBoundingClientRect();
+      arrasteFlutuanteAtivo = {
+        offsetX: e.clientX - rect.left,
+        offsetY: e.clientY - rect.top
+      };
+      handle.style.cursor = 'grabbing';
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!arrasteFlutuanteAtivo) return;
+      const el = document.getElementById('painelEdicaoPecaContainer');
+      if (!el || el.classList.contains('hidden')) return;
+
+      posicaoFlutuante.left = e.clientX - arrasteFlutuanteAtivo.offsetX;
+      posicaoFlutuante.top = e.clientY - arrasteFlutuanteAtivo.offsetY;
+      aplicarPosicaoFlutuante(el);
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!arrasteFlutuanteAtivo) return;
+      arrasteFlutuanteAtivo = null;
+      const handle = document.getElementById('cabecalhoFlutuantePeca');
+      if (handle) handle.style.cursor = 'grab';
+    });
+
+    window.addEventListener('resize', () => {
+      const el = document.getElementById('painelEdicaoPecaContainer');
+      if (el && !el.classList.contains('hidden')) {
+        aplicarPosicaoFlutuante(el);
+      }
+    });
   }
 
   function aplicarEdicaoPecaViaInputs() {
@@ -1900,6 +1974,8 @@
     ultimoPlanoCalculado = null;
     pecaSelecionada = null;
     arrasteAtivo = null;
+    arrasteFlutuanteAtivo = null;
+    posicaoFlutuante = { left: null, top: null };
     pilhaDesfazer = [];
     indiceAlternativaAtual = 0;
     loteArquivos = [];
@@ -1968,8 +2044,10 @@
     if (previewBox && !document.getElementById('painelEdicaoPecaContainer')) {
       const divEdicao = document.createElement('div');
       divEdicao.id = 'painelEdicaoPecaContainer';
-      divEdicao.className = 'card-panel paginador-box hidden';
+      divEdicao.className = 'card-panel hidden';
       previewBox.parentNode.insertBefore(divEdicao, previewBox);
+
+      configurarArrastePainelFlutuante(divEdicao);
 
       divEdicao.addEventListener('click', (e) => {
         if (e.target.closest('#btnFecharSelecaoPeca')) {

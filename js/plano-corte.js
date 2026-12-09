@@ -13,6 +13,20 @@
     { fill: '#e0e7ff', stroke: '#4338ca', dot: '#4f46e5' }  // Índigo
   ];
 
+  const ESTILO_SOBRA_REUTILIZAVEL = {
+    fill: '#dcfce7',
+    stroke: '#15803d',
+    text: '#166534',
+    label: 'Sobra reutilizável'
+  };
+
+  const ESTILO_RETALHO_SEM_SERVENTIA = {
+    fill: '#e2e8f0',
+    stroke: '#64748b',
+    text: '#475569',
+    label: 'Retalho sem serventia'
+  };
+
   let ultimoPlanoCalculado = null;
   let indiceAlternativaAtual = 0;
   let materiaisCadastrados = [];
@@ -62,6 +76,19 @@
     const origem = String(peca.origem || meta.origem || '').trim();
     if (origem) return `arq:${origem}`;
     return 'padrao';
+  }
+
+  function ehSobraReutilizavel(ret) {
+    const w = Number(ret?.largura || 0);
+    const h = Number(ret?.comprimento || 0);
+    // Sobra útil para reaproveitamento: pelo menos 150 mm em ambos os lados
+    return w >= 150 && h >= 150;
+  }
+
+  function obterEstiloRetalho(ret) {
+    return ehSobraReutilizavel(ret)
+      ? ESTILO_SOBRA_REUTILIZAVEL
+      : ESTILO_RETALHO_SEM_SERVENTIA;
   }
 
   function obterEmpresaId() {
@@ -464,7 +491,6 @@
       return { x: baseX, y: baseY, ajustada: false };
     }
 
-    // Coleta pontos candidatos alinhados a bordas de peças e da chapa com folga de serra
     const gap = Math.max(1, serra);
     const candXs = new Set([0, baseX, maxX]);
     const candYs = new Set([0, baseY, maxY]);
@@ -501,7 +527,6 @@
       return { x: melhorPos.x, y: melhorPos.y, ajustada: true };
     }
 
-    // Varredura em grade de 20 mm como fallback
     const passo = 20;
     for (let y = 0; y <= maxY; y += passo) {
       for (let x = 0; x <= maxX; x += passo) {
@@ -714,6 +739,29 @@
     renderizarChapas(ultimoPlanoCalculado);
   }
 
+  function gerarMiniaturaPecaSVG(peca) {
+    const w = Math.max(10, Number(peca.largura || 100));
+    const h = Math.max(10, Number(peca.comprimento || 100));
+    const cor = obterCorPorChave(obterChaveCorPeca(peca));
+    const pad = Math.max(w, h) * 0.14;
+    const vbW = w + pad * 2;
+    const vbH = h + pad * 2;
+    const fontSize = Math.max(16, Math.min(w, h) * 0.24);
+
+    return `
+      <div style="min-width:148px;max-width:170px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:0.55rem;display:flex;flex-direction:column;align-items:center;gap:0.35rem;flex-shrink:0;">
+        <div style="font-size:0.72rem;font-weight:600;color:#334155;">Miniatura da peça</div>
+        <svg viewBox="0 0 ${vbW} ${vbH}" style="width:124px;height:96px;background:#ffffff;border:1px dashed #cbd5e1;border-radius:6px;" role="img" aria-label="Miniatura de ${escapar(peca.id)}">
+          <rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="${Math.max(2, Math.min(w, h) * 0.03)}" />
+          <text x="${pad + w / 2}" y="${pad + h / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}" fill="#0f172a" font-family="sans-serif">${Math.round(w)}×${Math.round(h)}</text>
+        </svg>
+        <div style="font-size:0.7rem;color:#475569;text-align:center;line-height:1.25;">
+          ${Math.round(w)} × ${Math.round(h)} mm${peca.rotacionada ? ' • 90°' : ''}${peca.respeitarVeio ? ' • [VEIO]' : ''}
+        </div>
+      </div>
+    `;
+  }
+
   function renderizarPainelEdicaoPeca() {
     const painel = document.getElementById('painelEdicaoPecaContainer');
     if (!painel) return;
@@ -732,37 +780,43 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
           <div>
             <strong>Peça selecionada:</strong> ${escapar(peca.id)}
-            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm) • Ajuste automático anti-colisão ao soltar • [R] Girar • [Del] Excluir • [Ctrl+C/V] • [Ctrl+Z]</span>
+            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm) • [R] Girar • [Del] Excluir • [Ctrl+C/V] • [Ctrl+Z]</span>
           </div>
           <button type="button" class="btn-secondary btn-sm" id="btnFecharSelecaoPeca">Desmarcar</button>
         </div>
 
-        <div class="grid-form-4">
-          <div class="field-group">
-            <label for="editPecaX">Posição X (mm)</label>
-            <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
-          </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.9rem;align-items:flex-start;">
+          ${gerarMiniaturaPecaSVG(peca)}
 
-          <div class="field-group">
-            <label for="editPecaY">Posição Y (mm)</label>
-            <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
-          </div>
+          <div style="flex:1 1 280px;display:flex;flex-direction:column;gap:0.75rem;">
+            <div class="grid-form-4">
+              <div class="field-group">
+                <label for="editPecaX">Posição X (mm)</label>
+                <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
+              </div>
 
-          <div class="field-group">
-            <label for="editPecaLarg">Largura / Linha Corte (mm)</label>
-            <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
-          </div>
+              <div class="field-group">
+                <label for="editPecaY">Posição Y (mm)</label>
+                <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
+              </div>
 
-          <div class="field-group">
-            <label for="editPecaComp">Comprimento / Linha Corte (mm)</label>
-            <input type="number" id="editPecaComp" step="1" min="10" value="${Math.round(Number(peca.comprimento || 100))}" />
-          </div>
-        </div>
+              <div class="field-group">
+                <label for="editPecaLarg">Largura (mm)</label>
+                <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
+              </div>
 
-        <div style="display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end;">
-          <button type="button" class="btn-secondary btn-sm" id="btnGirarPeca90">Girar 90° (R)</button>
-          <button type="button" class="btn-secondary btn-sm" id="btnExcluirPecaSel">Excluir (Del)</button>
-          <button type="button" class="btn-primary btn-sm" id="btnAplicarEdicaoPeca">Aplicar Alteração</button>
+              <div class="field-group">
+                <label for="editPecaComp">Comprimento (mm)</label>
+                <input type="number" id="editPecaComp" step="1" min="10" value="${Math.round(Number(peca.comprimento || 100))}" />
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:flex-end;">
+              <button type="button" class="btn-secondary btn-sm" id="btnGirarPeca90">Girar 90° (R)</button>
+              <button type="button" class="btn-secondary btn-sm" id="btnExcluirPecaSel">Excluir (Del)</button>
+              <button type="button" class="btn-primary btn-sm" id="btnAplicarEdicaoPeca">Aplicar Medidas</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -807,8 +861,8 @@
     renderizarPainelEdicaoPeca();
     notificar(
       posLivre.ajustada
-        ? `Peça ${peca.id} atualizada e ajustada para evitar sobreposição.`
-        : `Peça ${peca.id} atualizada na chapa.`,
+        ? `Medidas de ${peca.id} aplicadas e ajustadas sem sobreposição.`
+        : `Medidas de ${peca.id} atualizadas na chapa.`,
       'success'
     );
   }
@@ -919,6 +973,11 @@
     `;
   }
 
+  function elevarGrupoParaFrente(grupoEl) {
+    if (!grupoEl || !grupoEl.parentNode) return;
+    grupoEl.parentNode.appendChild(grupoEl);
+  }
+
   function atualizarEstiloSelecaoVisual(container, emColisao = false) {
     if (!container) return;
     container.querySelectorAll('.peca-svg-grupo').forEach((grupoEl) => {
@@ -932,6 +991,10 @@
         pecaSelecionada.grupoIdx === gIdx &&
         pecaSelecionada.chapaIdx === cIdx &&
         pecaSelecionada.pecaIdx === pIdx;
+
+      if (estaSel) {
+        elevarGrupoParaFrente(grupoEl);
+      }
 
       const rect = grupoEl.querySelector('rect');
       if (rect) {
@@ -965,9 +1028,46 @@
         const cardsChapas = (grupo.chapas || [])
           .map((chapa, idx) => {
             const chavesPresentes = new Set();
+            let temReutilizavel = false;
+            let temSemServentia = false;
 
-            const rectsPecas = (chapa.pecas || [])
-              .map((peca, pIdx) => {
+            const rectsRetalhos = (chapa.retalhos || [])
+              .map((ret) => {
+                const estilo = obterEstiloRetalho(ret);
+                if (ehSobraReutilizavel(ret)) {
+                  temReutilizavel = true;
+                } else {
+                  temSemServentia = true;
+                }
+                return `
+                  <g pointer-events="none" style="user-select:none;-webkit-user-select:none;">
+                    <rect x="${ret.x}" y="${ret.y}" width="${ret.largura}" height="${ret.comprimento}" fill="${estilo.fill}" stroke="${estilo.stroke}" stroke-width="4" stroke-dasharray="18 10" />
+                    <text x="${ret.x + ret.largura / 2}" y="${ret.y + ret.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="38" fill="${estilo.text}" font-family="sans-serif">${escapar(ret.id)}</text>
+                  </g>
+                `;
+              })
+              .join('');
+
+            // Renderiza peças na camada superior (após os retalhos) e peça selecionada por último
+            const indicesPecas = (chapa.pecas || []).map((_, pIdx) => pIdx);
+            indicesPecas.sort((a, b) => {
+              const aSel =
+                pecaSelecionada &&
+                pecaSelecionada.grupoIdx === gIdx &&
+                pecaSelecionada.chapaIdx === idx &&
+                pecaSelecionada.pecaIdx === a;
+              const bSel =
+                pecaSelecionada &&
+                pecaSelecionada.grupoIdx === gIdx &&
+                pecaSelecionada.chapaIdx === idx &&
+                pecaSelecionada.pecaIdx === b;
+              if (aSel === bSel) return 0;
+              return aSel ? 1 : -1;
+            });
+
+            const rectsPecas = indicesPecas
+              .map((pIdx) => {
+                const peca = chapa.pecas[pIdx];
                 const chaveCor = obterChaveCorPeca(peca);
                 chavesPresentes.add(chaveCor);
                 const cor = obterCorPorChave(chaveCor);
@@ -992,33 +1092,41 @@
               })
               .join('');
 
-            const rectsRetalhos = (chapa.retalhos || [])
-              .map(
-                (ret) => `
-                  <g pointer-events="none" style="user-select:none;-webkit-user-select:none;">
-                    <rect x="${ret.x}" y="${ret.y}" width="${ret.largura}" height="${ret.comprimento}" fill="#fef3c7" stroke="#b45309" stroke-width="4" stroke-dasharray="18 10" />
-                    <text x="${ret.x + ret.largura / 2}" y="${ret.y + ret.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="38" fill="#92400e" font-family="sans-serif">${escapar(ret.id)}</text>
-                  </g>
-                `
-              )
-              .join('');
+            const itensLegenda = [];
+            Array.from(chavesPresentes).forEach((ch) => {
+              const cor = obterCorPorChave(ch);
+              const rotuloLeg = ch.startsWith('op:')
+                ? `OP ${ch.slice(3)}`
+                : ch.startsWith('arq:')
+                ? ch.slice(4)
+                : 'Padrão';
+              itensLegenda.push(`
+                <span class="arquivo-chip">
+                  <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
+                  <span>${escapar(rotuloLeg)}</span>
+                </span>
+              `);
+            });
 
-            const legendaHtml = Array.from(chavesPresentes)
-              .map((ch) => {
-                const cor = obterCorPorChave(ch);
-                const rotuloLeg = ch.startsWith('op:')
-                  ? `OP ${ch.slice(3)}`
-                  : ch.startsWith('arq:')
-                  ? ch.slice(4)
-                  : 'Padrão';
-                return `
-                  <span class="arquivo-chip">
-                    <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
-                    <span>${escapar(rotuloLeg)}</span>
-                  </span>
-                `;
-              })
-              .join('');
+            if (temReutilizavel) {
+              itensLegenda.push(`
+                <span class="arquivo-chip">
+                  <span style="width:10px;height:10px;border-radius:3px;background:${ESTILO_SOBRA_REUTILIZAVEL.fill};border:1px dashed ${ESTILO_SOBRA_REUTILIZAVEL.stroke};display:inline-block;"></span>
+                  <span>${ESTILO_SOBRA_REUTILIZAVEL.label}</span>
+                </span>
+              `);
+            }
+
+            if (temSemServentia) {
+              itensLegenda.push(`
+                <span class="arquivo-chip">
+                  <span style="width:10px;height:10px;border-radius:3px;background:${ESTILO_RETALHO_SEM_SERVENTIA.fill};border:1px dashed ${ESTILO_RETALHO_SEM_SERVENTIA.stroke};display:inline-block;"></span>
+                  <span>${ESTILO_RETALHO_SEM_SERVENTIA.label}</span>
+                </span>
+              `);
+            }
+
+            const legendaHtml = itensLegenda.join('');
 
             const passosHtml = (chapa.sequenciaCortes || [])
               .map((passo, pIdx) => `<li><strong>${pIdx + 1}.</strong> ${escapar(passo)}</li>`)
@@ -1039,8 +1147,8 @@
                   <div class="chapa-svg-wrapper" style="user-select:none;-webkit-user-select:none;">
                     <svg class="chapa-svg" data-chapa-svg="1" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}" style="user-select:none;-webkit-user-select:none;touch-action:none;">
                       <rect x="0" y="0" width="${chapa.largura}" height="${chapa.comprimento}" fill="#ffffff" stroke="#526071" stroke-width="6" />
-                      ${rectsPecas}
                       ${rectsRetalhos}
+                      ${rectsPecas}
                     </svg>
                   </div>
                   ${
@@ -1103,6 +1211,7 @@
       if (!peca) return;
 
       pecaSelecionada = { grupoIdx, chapaIdx, pecaIdx };
+      elevarGrupoParaFrente(grupoPeca);
       const ptSvg = converterClienteParaSvg(svgEl, e.clientX, e.clientY);
 
       arrasteAtivo = {
@@ -1129,6 +1238,8 @@
       const chapa = ultimoPlanoCalculado?.grupos?.[grupoIdx]?.chapas?.[chapaIdx];
       const peca = chapa?.pecas?.[pecaIdx];
       if (!chapa || !peca || !svgEl) return;
+
+      elevarGrupoParaFrente(grupoEl);
 
       const ptSvg = converterClienteParaSvg(svgEl, e.clientX, e.clientY);
       const dx = ptSvg.x - inicioSvgX;

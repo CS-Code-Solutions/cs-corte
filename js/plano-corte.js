@@ -2,10 +2,23 @@
   const { auth, db } = window.CorteFirebase || {};
   const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
 
+  const PALETA_CORES = [
+    { fill: '#dbeafe', stroke: '#1d4ed8', dot: '#2563eb' }, // Azul
+    { fill: '#dcfce7', stroke: '#15803d', dot: '#16a34a' }, // Verde
+    { fill: '#fce7f3', stroke: '#be185d', dot: '#db2777' }, // Rosa
+    { fill: '#f3e8ff', stroke: '#7e22ce', dot: '#9333ea' }, // Roxo
+    { fill: '#ffedd5', stroke: '#c2410c', dot: '#ea580c' }, // Laranja
+    { fill: '#cffafe', stroke: '#0e7490', dot: '#0891b2' }, // Ciano
+    { fill: '#fef9c3', stroke: '#a16207', dot: '#ca8a04' }, // Amarelo
+    { fill: '#e0e7ff', stroke: '#4338ca', dot: '#4f46e5' }  // Índigo
+  ];
+
   let ultimoPlanoCalculado = null;
   let indiceAlternativaAtual = 0;
   let materiaisCadastrados = [];
   let loteArquivos = [];
+  let mapaMetaPecas = new Map();
+  let mapaCoresChave = new Map();
   let timerRecalculo = null;
 
   function notificar(msg, tipo = 'info') {
@@ -26,6 +39,24 @@
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function obterCorPorChave(chaveBruta) {
+    const chave = normalizarChave(chaveBruta) || 'padrao';
+    if (!mapaCoresChave.has(chave)) {
+      const idx = mapaCoresChave.size % PALETA_CORES.length;
+      mapaCoresChave.set(chave, PALETA_CORES[idx]);
+    }
+    return mapaCoresChave.get(chave);
+  }
+
+  function obterChaveCorPeca(peca) {
+    const meta = mapaMetaPecas.get(peca.id) || {};
+    const op = String(peca.op || meta.op || '').trim();
+    if (op) return `op:${op}`;
+    const origem = String(peca.origem || meta.origem || '').trim();
+    if (origem) return `arq:${origem}`;
+    return 'padrao';
   }
 
   function obterEmpresaId() {
@@ -211,6 +242,22 @@
     badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${qtdArq}`;
   }
 
+  function reconstruirMapaCores() {
+    mapaCoresChave = new Map();
+    mapaMetaPecas = new Map();
+
+    loteArquivos.forEach((arq) => {
+      (arq.pecasValidas || []).forEach((p) => {
+        mapaMetaPecas.set(p.id, { origem: arq.nome, op: p.op || '' });
+        if (p.op) {
+          obterCorPorChave(`op:${p.op}`);
+        } else {
+          obterCorPorChave(`arq:${arq.nome}`);
+        }
+      });
+    });
+  }
+
   function renderizarListaArquivos() {
     const box = document.getElementById('listaArquivosCarregados');
     if (!box) return;
@@ -223,14 +270,16 @@
 
     const totalPecas = loteArquivos.reduce((acc, a) => acc + a.totalPecas, 0);
     const chips = loteArquivos
-      .map(
-        (a, idx) => `
+      .map((a, idx) => {
+        const cor = obterCorPorChave(`arq:${a.nome}`);
+        return `
         <span class="arquivo-chip">
+          <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
           <strong>${escapar(a.nome)}</strong> (${a.totalPecas} pç)
           <button type="button" class="chip-remove" data-remove-arq="${idx}" title="Remover arquivo" aria-label="Remover ${escapar(a.nome)}">×</button>
         </span>
-      `
-      )
+      `;
+      })
       .join('');
 
     box.classList.remove('hidden');
@@ -359,14 +408,17 @@
       .map((grupo) => {
         const cardsChapas = (grupo.chapas || [])
           .map((chapa, idx) => {
+            const chavesPresentes = new Set();
+
             const rectsPecas = (chapa.pecas || [])
               .map((peca) => {
-                const fill = peca.rotacionada ? '#dbeafe' : '#e0e7ff';
-                const stroke = '#1e40af';
+                const chaveCor = obterChaveCorPeca(peca);
+                chavesPresentes.add(chaveCor);
+                const cor = obterCorPorChave(chaveCor);
                 const texto = peca.rotulo ? `${peca.rotulo} · ${peca.id}` : peca.id;
                 return `
                   <g>
-                    <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${fill}" stroke="${stroke}" stroke-width="4" />
+                    <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="4" />
                     <text x="${peca.x + peca.largura / 2}" y="${peca.y + peca.comprimento / 2}" text-anchor="middle" dominant-baseline="middle" font-size="44" fill="#141b24" font-family="sans-serif">${escapar(texto)}</text>
                   </g>
                 `;
@@ -384,6 +436,23 @@
               )
               .join('');
 
+            const legendaHtml = Array.from(chavesPresentes)
+              .map((ch) => {
+                const cor = obterCorPorChave(ch);
+                const rotuloLeg = ch.startsWith('op:')
+                  ? `OP ${ch.slice(3)}`
+                  : ch.startsWith('arq:')
+                  ? ch.slice(4)
+                  : 'Padrão';
+                return `
+                  <span class="arquivo-chip">
+                    <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
+                    <span>${escapar(rotuloLeg)}</span>
+                  </span>
+                `;
+              })
+              .join('');
+
             const passosHtml = (chapa.sequenciaCortes || [])
               .map((passo, pIdx) => `<li><strong>${pIdx + 1}.</strong> ${escapar(passo)}</li>`)
               .join('');
@@ -394,6 +463,11 @@
                   <span><strong>Chapa ${idx + 1}</strong> — ${chapa.largura} × ${chapa.comprimento} mm | Espessura: <strong>${chapa.espessuraChapa} mm</strong></span>
                   <span class="badge-success">Aproveitamento: ${Number(chapa.aproveitamento || 0).toFixed(1)}%</span>
                 </div>
+                ${
+                  legendaHtml
+                    ? `<div class="arquivos-chips-wrap" style="margin-bottom:0.75rem;">${legendaHtml}</div>`
+                    : ''
+                }
                 <div class="chapa-body-grid">
                   <div class="chapa-svg-wrapper">
                     <svg class="chapa-svg" viewBox="0 0 ${chapa.largura} ${chapa.comprimento}" role="img" aria-label="Mapa de corte da chapa ${idx + 1}">
@@ -456,6 +530,8 @@
       return;
     }
 
+    reconstruirMapaCores();
+
     const sentidoChapa = obterSentidoChapaAtivo();
     const todasValidas = [];
     const todasInvalidas = [];
@@ -466,6 +542,7 @@
         const materialFinal = obterMaterialConsolidadoAtivo(p.material);
         todasValidas.push({
           ...p,
+          origem: p.origem || arq.nome,
           material: materialFinal,
           espessuraChapa: obterEspessuraChapaAtiva(materialFinal)
         });
@@ -489,6 +566,19 @@
         sentidoChapa,
         margemRefilo: cfgBase.margemRefilo
       }
+    });
+
+    // Propaga origem e op para cada peça alocada dentro das chapas
+    (resultadoBase.alternativas || []).forEach((alt) => {
+      (alt.grupos || []).forEach((grp) => {
+        (grp.chapas || []).forEach((chapa) => {
+          (chapa.pecas || []).forEach((peca) => {
+            const meta = mapaMetaPecas.get(peca.id) || {};
+            if (!peca.origem && meta.origem) peca.origem = meta.origem;
+            if (!peca.op && meta.op) peca.op = meta.op;
+          });
+        });
+      });
     });
 
     indiceAlternativaAtual = 0;
@@ -594,6 +684,7 @@
     const inputArquivo = document.getElementById('inputArquivoPecas');
     if (inputArquivo) inputArquivo.value = '';
 
+    reconstruirMapaCores();
     renderizarListaArquivos();
     if (adicionouAlgum) {
       await consolidarERecalcular(true);
@@ -602,6 +693,8 @@
 
   function limparArquivos() {
     loteArquivos = [];
+    mapaMetaPecas = new Map();
+    mapaCoresChave = new Map();
     const inputArquivo = document.getElementById('inputArquivoPecas');
     if (inputArquivo) inputArquivo.value = '';
     renderizarListaArquivos();
@@ -656,6 +749,8 @@
     ultimoPlanoCalculado = null;
     indiceAlternativaAtual = 0;
     loteArquivos = [];
+    mapaMetaPecas = new Map();
+    mapaCoresChave = new Map();
 
     const btnCalc = document.getElementById('btnCalcularPlano');
     const btnLimpar = document.getElementById('btnLimparArquivos');
@@ -694,6 +789,7 @@
         const idx = Number(btnRemove.getAttribute('data-remove-arq'));
         if (Number.isInteger(idx) && idx >= 0 && idx < loteArquivos.length) {
           loteArquivos.splice(idx, 1);
+          reconstruirMapaCores();
           renderizarListaArquivos();
           consolidarERecalcular(false);
         }

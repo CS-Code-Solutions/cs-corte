@@ -697,59 +697,48 @@
       .map((p, idx) => ({ p, idx }))
       .filter((item) => item.idx !== ignorarIdx);
 
+    const clampedX = Math.round(Math.max(minX, Math.min(maxX, Number(desejadoX) || minX)));
+    const clampedY = Math.round(Math.max(minY, Math.min(maxY, Number(desejadoY) || minY)));
+
     if (outrasPecas.length === 0) {
+      if (!temSobreposicao(chapa, clampedX, clampedY, larg, comp, ignorarIdx, serra)) {
+        return { valido: true, x: clampedX, y: clampedY, encaixada: true };
+      }
       if (!temSobreposicao(chapa, minX, minY, larg, comp, ignorarIdx, serra)) {
         return { valido: true, x: minX, y: minY, encaixada: true };
       }
       return { valido: false };
     }
 
-    const faixasMap = new Map();
+    const candidatos = [];
+    const posXs = new Set([minX, clampedX, maxX]);
+    const posYs = new Set([minY, clampedY, maxY]);
+
     outrasPecas.forEach(({ p }) => {
-      const chaveY = Number(p.y).toFixed(1);
-      if (!faixasMap.has(chaveY)) {
-        faixasMap.set(chaveY, {
-          y: Number(p.y),
-          altura: Number(p.comprimento),
-          pecas: []
-        });
-      }
-      const f = faixasMap.get(chaveY);
-      f.altura = Math.max(f.altura, Number(p.comprimento));
-      f.pecas.push(p);
+      const ox = Number(p.x || 0);
+      const oy = Number(p.y || 0);
+      const ow = Number(p.largura || 0);
+      const oh = Number(p.comprimento || 0);
+
+      posXs.add(Math.round(ox + ow + serra));
+      posXs.add(Math.round(ox - larg - serra));
+      posXs.add(Math.round(ox));
+
+      posYs.add(Math.round(oy + oh + serra));
+      posYs.add(Math.round(oy - comp - serra));
+      posYs.add(Math.round(oy));
     });
 
-    const faixas = Array.from(faixasMap.values()).sort((a, b) => a.y - b.y);
-    const candidatos = [];
-
-    faixas.forEach((faixa) => {
-      if (Math.abs(faixa.altura - comp) > 0.1) return;
-
-      const ordenadas = [...faixa.pecas].sort((a, b) => a.x - b.x);
-      const posXs = new Set([minX]);
-
-      ordenadas.forEach((viz) => {
-        const vx = Number(viz.x || 0);
-        const vw = Number(viz.largura || 0);
-        posXs.add(Math.round((vx + vw + serra) * 10) / 10);
-        posXs.add(Math.round((vx - larg - serra) * 10) / 10);
-      });
-
+    posYs.forEach((cy) => {
+      if (cy < minY || cy > maxY) return;
       posXs.forEach((cx) => {
         if (cx < minX || cx > maxX) return;
-        if (!temSobreposicao(chapa, cx, faixa.y, larg, comp, ignorarIdx, serra)) {
-          const dist = Math.hypot(cx - desejadoX, faixa.y - desejadoY);
-          candidatos.push({ x: cx, y: faixa.y, dist });
+        if (!temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) {
+          const dist = Math.hypot(cx - clampedX, cy - clampedY);
+          candidatos.push({ x: Math.round(cx), y: Math.round(cy), dist });
         }
       });
     });
-
-    const ultimaFaixa = faixas[faixas.length - 1];
-    const yNovaFaixa = Math.round((ultimaFaixa.y + ultimaFaixa.altura + serra) * 10) / 10;
-    if (yNovaFaixa <= maxY && !temSobreposicao(chapa, minX, yNovaFaixa, larg, comp, ignorarIdx, serra)) {
-      const distNova = Math.hypot(minX - desejadoX, yNovaFaixa - desejadoY);
-      candidatos.push({ x: minX, y: yNovaFaixa, dist: distNova + 40 });
-    }
 
     if (candidatos.length === 0) {
       return { valido: false };
@@ -851,8 +840,10 @@
 
     salvarSnapshotDesfazer();
 
-    novaPeca.x = encaixe.x;
-    novaPeca.y = encaixe.y;
+    novaPeca.x = Math.round(encaixe.x);
+    novaPeca.y = Math.round(encaixe.y);
+    novaPeca.largura = Math.round(Number(novaPeca.largura || 100));
+    novaPeca.comprimento = Math.round(Number(novaPeca.comprimento || 100));
     novaPeca.rotulo = '';
 
     chapa.pecas.push(novaPeca);
@@ -895,8 +886,8 @@
       return false;
     }
 
-    const largAntiga = Number(peca.largura || 0);
-    const compAntigo = Number(peca.comprimento || 0);
+    const largAntiga = Math.round(Number(peca.largura || 0));
+    const compAntigo = Math.round(Number(peca.comprimento || 0));
 
     const serra = obterSerraPlano();
     const encaixe = resolverEncaixeSeccionadora(
@@ -921,8 +912,8 @@
     peca.largura = compAntigo;
     peca.comprimento = largAntiga;
     peca.rotacionada = !peca.rotacionada;
-    peca.x = encaixe.x;
-    peca.y = encaixe.y;
+    peca.x = Math.round(encaixe.x);
+    peca.y = Math.round(encaixe.y);
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
@@ -955,8 +946,8 @@
     }
 
     salvarSnapshotDesfazer();
-    peca.x = encaixe.x;
-    peca.y = encaixe.y;
+    peca.x = Math.round(encaixe.x);
+    peca.y = Math.round(encaixe.y);
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
@@ -964,8 +955,8 @@
   }
 
   function gerarMiniaturaPecaSVG(peca) {
-    const w = Math.max(10, Number(peca.largura || 100));
-    const h = Math.max(10, Number(peca.comprimento || 100));
+    const w = Math.max(10, Math.round(Number(peca.largura || 100)));
+    const h = Math.max(10, Math.round(Number(peca.comprimento || 100)));
     const cor = obterCorPorChave(obterChaveCorPeca(peca));
     const pad = Math.max(w, h) * 0.14;
     const vbW = w + pad * 2;
@@ -977,10 +968,10 @@
         <div class="floating-piece-preview-title">Miniatura da peça</div>
         <svg viewBox="0 0 ${vbW} ${vbH}" role="img" aria-label="Miniatura de ${escapar(peca.id)}">
           <rect x="${pad}" y="${pad}" width="${w}" height="${h}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="${Math.max(2, Math.min(w, h) * 0.03)}" />
-          <text x="${pad + w / 2}" y="${pad + h / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}" fill="#0f172a" font-family="sans-serif">${Math.round(w)}×${Math.round(h)}</text>
+          <text x="${pad + w / 2}" y="${pad + h / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}" fill="#0f172a" font-family="sans-serif">${w}×${h}</text>
         </svg>
         <div class="floating-piece-preview-meta">
-          ${Math.round(w)} × ${Math.round(h)} mm${peca.rotacionada ? ' • 90°' : ''}${peca.respeitarVeio ? ' • [VEIO]' : ''}
+          ${w} × ${h} mm${peca.rotacionada ? ' • 90°' : ''}${peca.respeitarVeio ? ' • [VEIO]' : ''}
         </div>
       </div>
     `;
@@ -1023,7 +1014,7 @@
         <div id="cabecalhoFlutuantePeca" class="floating-piece-header" title="Arraste para mover este card pela tela">
           <div>
             <div class="floating-piece-title">⋮⋮ ${escapar(peca.id)}</div>
-            <div class="floating-piece-sub">Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura}×${chapa.comprimento})</div>
+            <div class="floating-piece-sub">Chapa ${pecaSelecionada.chapaIdx + 1} (${Math.round(chapa.largura)}×${Math.round(chapa.comprimento)})</div>
           </div>
           <button type="button" class="btn-secondary btn-sm floating-piece-close" id="btnFecharSelecaoPeca" aria-label="Fechar painel">×</button>
         </div>
@@ -1115,13 +1106,13 @@
     if (!sel) return;
     const { chapa, peca } = sel;
 
-    const novoX = Number(document.getElementById('editPecaX')?.value ?? peca.x);
-    const novoY = Number(document.getElementById('editPecaY')?.value ?? peca.y);
-    const novaLarg = Number(document.getElementById('editPecaLarg')?.value ?? peca.largura);
-    const novoComp = Number(document.getElementById('editPecaComp')?.value ?? peca.comprimento);
+    const novoX = Math.round(Number(document.getElementById('editPecaX')?.value ?? peca.x));
+    const novoY = Math.round(Number(document.getElementById('editPecaY')?.value ?? peca.y));
+    const novaLarg = Math.round(Number(document.getElementById('editPecaLarg')?.value ?? peca.largura));
+    const novoComp = Math.round(Number(document.getElementById('editPecaComp')?.value ?? peca.comprimento));
 
     if (!Number.isFinite(novaLarg) || novaLarg < 10 || !Number.isFinite(novoComp) || novoComp < 10) {
-      notificar('Informe largura e comprimento válidos (mínimo 10 mm).', 'warning');
+      notificar('Informe largura e comprimento inteiros válidos (mínimo 10 mm).', 'warning');
       return;
     }
 
@@ -1137,7 +1128,7 @@
     );
 
     if (!encaixe.valido) {
-      notificar('Posição ou medida incompatível com corte reto na seccionadora (evitando dente).', 'warning');
+      notificar('A peça com essas dimensões não cabe sem sobrepor outras peças ou ultrapassar a chapa.', 'warning');
       return;
     }
 
@@ -1145,14 +1136,16 @@
 
     peca.largura = novaLarg;
     peca.comprimento = novoComp;
-    peca.x = encaixe.x;
-    peca.y = encaixe.y;
+    peca.x = Math.round(encaixe.x);
+    peca.y = Math.round(encaixe.y);
+
+    pecaSelecionada = null;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
     renderizarPainelEdicaoPeca();
-    notificar(`Medidas de ${peca.id} aplicadas e encaixadas sem folga extra.`, 'success');
+    notificar(`Medidas de ${peca.id} (${novaLarg}×${novaComp} mm) aplicadas.`, 'success');
   }
 
   function converterClienteParaSvg(svgEl, clientX, clientY) {
@@ -1509,8 +1502,8 @@
         svgEl,
         inicioSvgX: ptSvg.x,
         inicioSvgY: ptSvg.y,
-        origX: Number(peca.x || 0),
-        origY: Number(peca.y || 0),
+        origX: Math.round(Number(peca.x || 0)),
+        origY: Math.round(Number(peca.y || 0)),
         moveu: false
       };
 
@@ -1608,8 +1601,8 @@
       peca.y = origY;
       salvarSnapshotDesfazer();
 
-      peca.x = encaixe.x;
-      peca.y = encaixe.y;
+      peca.x = Math.round(encaixe.x);
+      peca.y = Math.round(encaixe.y);
 
       recalcularMetricasPlano(ultimoPlanoCalculado);
       renderizarResumo(ultimoPlanoCalculado);

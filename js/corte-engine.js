@@ -234,8 +234,8 @@
     let somaAproveitamento = 0;
     let maiorRetalhoArea = 0;
 
-    // Tolerância de altura na mesma faixa para não criar "dentes" inviáveis na serra
-    const toleranciaFaixaMm = Math.max(25, serra * 4);
+    // Margem rígida (0 mm): mesma faixa só aceita altura exata da faixa (sem degraus/dentes)
+    const toleranciaFaixaMm = 0;
 
     porGrupo.forEach((grupo) => {
       const ordenadas = agruparPorTipoEMedida(grupo.itens, estrategia);
@@ -247,7 +247,7 @@
           largura: larguraPlano,
           sentidoChapa,
           espessuraChapa: grupo.espessuraChapa,
-          faixas: [], // { y, altura, cursorX, ultimaChaveTipo, pecas: [] }
+          faixas: [],
           pecas: [],
           retalhos: [],
           sequenciaCortes: []
@@ -297,25 +297,18 @@
 
         let alocada = null;
 
-        // 1) Tenta encaixar na faixa atual/existente mantendo mesmo tipo e altura compatível (sem degrau/dente)
         for (const chapa of chapas) {
           for (let fIdx = 0; fIdx < chapa.faixas.length; fIdx++) {
             const faixa = chapa.faixas[fIdx];
-            const ehUltimaFaixa = fIdx === chapa.faixas.length - 1;
             const mesmoTipoNaFaixa = faixa.ultimaChaveTipo === chaveTipo;
 
             for (const ori of orientacoes) {
               const cabeX = faixa.cursorX + serra + ori.w <= refilo + largUtil;
-              const alturaCompativel =
-                Math.abs(ori.h - faixa.altura) <= toleranciaFaixaMm ||
-                (ehUltimaFaixa && ori.h > faixa.altura && faixa.y + ori.h <= refilo + compUtil);
+              const alturaExata = Math.abs(ori.h - faixa.altura) <= toleranciaFaixaMm;
 
-              if (cabeX && (mesmoTipoNaFaixa || alturaCompativel)) {
+              if (cabeX && alturaExata && (mesmoTipoNaFaixa || fIdx === chapa.faixas.length - 1)) {
                 const x = faixa.cursorX + serra;
                 const y = faixa.y;
-                if (ehUltimaFaixa && ori.h > faixa.altura) {
-                  faixa.altura = ori.h;
-                }
                 const pecaObj = {
                   id: item.id,
                   x,
@@ -342,7 +335,6 @@
           if (alocada) break;
         }
 
-        // 2) Se não coube na faixa atual sem criar dente, abre nova faixa guilhotina na chapa existente
         if (!alocada) {
           for (const chapa of chapas) {
             for (const ori of orientacoes) {
@@ -361,7 +353,6 @@
           }
         }
 
-        // 3) Se nenhuma chapa comporta, abre nova chapa
         if (!alocada) {
           const novaChapa = criarNovaChapa();
           const criada = abrirNovaFaixaNaChapa(novaChapa, orientacoes[0], chaveTipo);

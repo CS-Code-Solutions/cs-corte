@@ -98,6 +98,9 @@
       const material = String(
         reg.material || reg.mat || reg.chapa || reg.mdf || ''
       ).trim();
+      const op = String(
+        reg.op || reg.ordem || reg.ordemproducao || reg.os || reg.pedido || ''
+      ).trim();
 
       if (!Number.isFinite(comprimento) || comprimento <= 0 || !Number.isFinite(largura) || largura <= 0) {
         pecasInvalidas.push({
@@ -121,6 +124,7 @@
         largura,
         quantidade,
         material,
+        op,
         origem: origemArquivo
       });
     });
@@ -237,8 +241,10 @@
         (chapa.pecas || []).forEach((peca) => {
           const rot = peca.rotacionada ? 'ROT=1' : 'ROT=0';
           const tag = peca.rotulo ? `TAG=${peca.rotulo} ` : '';
+          const opInfo = peca.op ? ` OP=${peca.op}` : '';
+          const arqInfo = peca.origem ? ` ARQ="${peca.origem}"` : '';
           linhas.push(
-            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}`
+            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}${opInfo}${arqInfo}`
           );
         });
         (chapa.sequenciaCortes || []).forEach((passo, pIdx) => {

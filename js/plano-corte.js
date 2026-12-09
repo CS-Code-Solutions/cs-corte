@@ -237,6 +237,15 @@
     return Number.isFinite(val) && val >= 1 ? Math.min(val, 500) : 1;
   }
 
+  function atualizarEstadoBotoesAcao(habilitado) {
+    const btnEtiquetas = document.getElementById('btnImprimirEtiquetas');
+    const btnPtx = document.getElementById('btnExportarPTX');
+    const btnHist = document.getElementById('btnSalvarHistorico');
+    if (btnEtiquetas) btnEtiquetas.disabled = !habilitado;
+    if (btnPtx) btnPtx.disabled = !habilitado;
+    if (btnHist) btnHist.disabled = !habilitado;
+  }
+
   function atualizarBadgeResumo(cfgBase) {
     const badge = document.getElementById('badgeResumoConfig');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
@@ -544,10 +553,7 @@
       renderizarPaginadorAlternativas(null);
       renderizarResumo(null);
       renderizarChapas(null);
-      const btnPtx = document.getElementById('btnExportarPTX');
-      const btnHist = document.getElementById('btnSalvarHistorico');
-      if (btnPtx) btnPtx.disabled = true;
-      if (btnHist) btnHist.disabled = true;
+      atualizarEstadoBotoesAcao(false);
       return;
     }
 
@@ -626,10 +632,7 @@
     renderizarChapas(ultimoPlanoCalculado);
 
     const temChapas = plano && plano.totalChapas > 0;
-    const btnPtx = document.getElementById('btnExportarPTX');
-    const btnHist = document.getElementById('btnSalvarHistorico');
-    if (btnPtx) btnPtx.disabled = !temChapas;
-    if (btnHist) btnHist.disabled = !temChapas;
+    atualizarEstadoBotoesAcao(temChapas);
 
     if (exibirToast && temChapas) {
       notificar(
@@ -727,6 +730,18 @@
     notificar('Arquivos removidos do lote.', 'info');
   }
 
+  function imprimirEtiquetas() {
+    if (!ultimoPlanoCalculado || !ultimoPlanoCalculado.totalChapas) {
+      notificar('Calcule um plano antes de gerar etiquetas.', 'warning');
+      return;
+    }
+    if (window.CorteEtiquetas && typeof window.CorteEtiquetas.imprimirEtiquetasPlano === 'function') {
+      window.CorteEtiquetas.imprimirEtiquetasPlano(ultimoPlanoCalculado);
+    } else {
+      notificar('Módulo de etiquetas não carregado.', 'error');
+    }
+  }
+
   function exportarPTX() {
     if (!ultimoPlanoCalculado || !ultimoPlanoCalculado.totalChapas) {
       notificar('Calcule um plano antes de exportar .PTX.', 'warning');
@@ -779,6 +794,7 @@
 
     const btnCalc = document.getElementById('btnCalcularPlano');
     const btnLimpar = document.getElementById('btnLimparArquivos');
+    const btnEtiquetas = document.getElementById('btnImprimirEtiquetas');
     const btnPtx = document.getElementById('btnExportarPTX');
     const btnHist = document.getElementById('btnSalvarHistorico');
     const inputArquivo = document.getElementById('inputArquivoPecas');
@@ -794,6 +810,9 @@
     }
     if (btnLimpar) {
       btnLimpar.addEventListener('click', limparArquivos);
+    }
+    if (btnEtiquetas) {
+      btnEtiquetas.addEventListener('click', imprimirEtiquetas);
     }
     if (btnPtx) {
       btnPtx.addEventListener('click', exportarPTX);

@@ -291,34 +291,75 @@
     };
   }
 
+  function determinarAcaoOperadorPeca(peca) {
+    if (peca.respeitarVeio) {
+      return peca.rotacionada ? 'ALIMENTAR_RETO_VEIO_90' : 'ALIMENTAR_RETO_VEIO';
+    }
+    return peca.rotacionada ? 'GIRAR_90_E_ENCOTAR' : 'ALIMENTAR_FAIXA_E_ENCOTAR';
+  }
+
   function gerarConteudoPTX(plano) {
+    const cfg = plano?.configuracao || {};
+    const serra = Number(cfg.serraKerfMm ?? cfg.espessuraSerra ?? 3.5);
+    const refilo = Number(cfg.margemRefilo ?? 10);
+
     const linhas = [];
+    linhas.push('[PLANO_CORTE_SECCIONADORA]');
     linhas.push(`; PROJETO: ${plano.titulo || 'Plano de Corte'}`);
-    linhas.push(`; SERRA (KERF): ${plano.configuracao.espessuraSerra} mm`);
-    linhas.push(`; REFILO: ${plano.configuracao.margemRefilo} mm`);
-    linhas.push(`; SENTIDO CHAPA: ${plano.configuracao.sentidoChapa || 'padrao'}`);
-    linhas.push(`; SENTIDO VEIO: ${plano.configuracao.sentidoVeio || 'livre'}`);
+    linhas.push(`TITULO=${String(plano.titulo || 'Plano de Corte')}`);
+    linhas.push(`SERRA_MM=${serra}`);
+    linhas.push(`REFILO_MM=${refilo}`);
+    linhas.push(`SENTIDO_CHAPA=${String(cfg.sentidoChapa || 'padrao')}`);
+    linhas.push(`SENTIDO_VEIO=${String(cfg.sentidoVeio || 'livre')}`);
     linhas.push('');
+
+    let chapaContador = 0;
 
     (plano.grupos || []).forEach((grupo) => {
       linhas.push(`[MATERIAL: ${grupo.material} | ESPESSURA: ${grupo.espessuraChapa} mm]`);
       (grupo.chapas || []).forEach((chapa, idx) => {
-        linhas.push(`CHAPA ${idx + 1}: L=${chapa.largura} C=${chapa.comprimento} E=${chapa.espessuraChapa}`);
-        (chapa.pecas || []).forEach((peca) => {
+        chapaContador += 1;
+        linhas.push(`[CHAPA_${chapaContador}]`);
+        linhas.push(
+          `CHAPA ${idx + 1}: L=${chapa.largura} C=${chapa.comprimento} E=${chapa.espessuraChapa}`
+        );
+
+        const ordenadas = [...(chapa.pecas || [])].sort(
+          (a, b) => Number(a.y || 0) - Number(b.y || 0) || Number(a.x || 0) - Number(b.x || 0)
+        );
+
+        let faixaAtualY = null;
+        let numFaixa = 0;
+
+        ordenadas.forEach((peca, pIdx) => {
+          const yNum = Number(peca.y || 0);
+          if (faixaAtualY === null || Math.abs(yNum - faixaAtualY) > 0.5) {
+            faixaAtualY = yNum;
+            numFaixa += 1;
+            const cotaYFaixa = (yNum + Number(peca.comprimento || 0)).toFixed(1);
+            linhas.push(
+              `ETAPA_FAIXA;FAIXA=${numFaixa};CORTE_Y=${cotaYFaixa};ALTURA_FAIXA=${Number(peca.comprimento || 0).toFixed(1)};ACAO=GIRAR_FAIXA_90_BATENTE_X`
+            );
+          }
+
           const rot = peca.rotacionada ? 'ROT=1' : 'ROT=0';
-          const veioTag = peca.respeitarVeio ? ' VEIO=1' : '';
+          const veioTag = peca.respeitarVeio ? ' VEIO=1' : ' VEIO=0';
           const tag = peca.rotulo ? `TAG=${peca.rotulo} ` : '';
           const opInfo = peca.op ? ` OP=${peca.op}` : '';
           const arqInfo = peca.origem ? ` ARQ="${peca.origem}"` : '';
+          const acaoOp = determinarAcaoOperadorPeca(peca);
+
           linhas.push(
-            `PECA ${tag}ID=${peca.id} X=${peca.x.toFixed(1)} Y=${peca.y.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}${veioTag}${opInfo}${arqInfo}`
+            `PECA ${tag}ID=${peca.id} FAIXA=${numFaixa} X=${Number(peca.x || 0).toFixed(1)} Y=${yNum.toFixed(1)} L=${peca.largura} C=${peca.comprimento} ${rot}${veioTag} OPERADOR=${acaoOp}${opInfo}${arqInfo}`
           );
         });
+
         (chapa.sequenciaCortes || []).forEach((passo, pIdx) => {
           linhas.push(`; PASSO ${pIdx + 1} (CHAPA ${idx + 1}): ${passo}`);
         });
+
+        linhas.push('');
       });
-      linhas.push('');
     });
 
     return linhas.join('\r\n');
@@ -329,10 +370,11 @@
     const blob = new Blob([conteudo], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const slug = String(plano.titulo || 'plano-corte')
-      .toLowerCase()
-      .replace(/[^a-z0-9-_]+/g, '-')
-      .replace(/^-|-$/g, '') || 'plano-corte';
+    const slug =
+      String(plano.titulo || 'plano-corte')
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, '-')
+        .replace(/^-|-$/g, '') || 'plano-corte';
 
     a.href = url;
     a.download = `${slug}.ptx`;

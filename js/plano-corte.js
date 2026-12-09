@@ -735,24 +735,23 @@
     linhasYAlinhadas.forEach((cy) => {
       if (cy < minY || cy > maxY) return;
 
-      // Verifica se 'cy' respeita o alinhamento de faixa/linha das peças vizinhas
-      const yLimpo = outrasPecas.some(({ p }) => {
-        const oy = Math.round(Number(p.y || 0));
-        const oh = Math.round(Number(p.comprimento || 0));
-        return (
-          Math.abs(cy - oy) <= 1 ||
-          Math.abs(cy - (oy + oh + serra)) <= 1 ||
-          Math.abs(cy + comp + serra - oy) <= 1
-        );
-      }) || Math.abs(cy - minY) <= 1;
+      const yLimpo =
+        outrasPecas.some(({ p }) => {
+          const oy = Math.round(Number(p.y || 0));
+          const oh = Math.round(Number(p.comprimento || 0));
+          return (
+            Math.abs(cy - oy) <= 1 ||
+            Math.abs(cy - (oy + oh + serra)) <= 1 ||
+            Math.abs(cy + comp + serra - oy) <= 1
+          );
+        }) || Math.abs(cy - minY) <= 1;
 
       colunasXAlinhadas.forEach((cx) => {
         if (cx < minX || cx > maxX) return;
         if (temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) return;
 
-        // Verifica se há degrau/dente lateral com alguma peça na mesma faixa vertical
         let penalidadeDente = 0;
-        if (!yLimpo) penalidadeDente += 2500;
+        if (!yLimpo) penalidadeDente += 50000;
 
         outrasPecas.forEach(({ p }) => {
           const ox = Math.round(Number(p.x || 0));
@@ -760,6 +759,7 @@
           const ow = Math.round(Number(p.largura || 0));
           const oh = Math.round(Number(p.comprimento || 0));
 
+          // Peças na mesma faixa vertical: evitar degrau/dente no topo ou na base
           const mesmaFaixaY = cy < oy + oh + serra && cy + comp + serra > oy;
           if (mesmaFaixaY) {
             const encostadaX =
@@ -767,18 +767,38 @@
               Math.abs(cx + larg + serra - ox) <= 1 ||
               Math.abs(cx - ox) <= 1;
             if (!encostadaX && cx > minX) {
-              penalidadeDente += 1200;
+              penalidadeDente += 30000;
             }
-            // Evita deixar um "dente" vertical sobrando quando a peça é mais curta que a faixa
+
+            const topoDiferente = Math.abs(cy - oy);
             const baseDiferente = Math.abs((cy + comp) - (oy + oh));
-            if (Math.abs(cy - oy) <= 1 && baseDiferente > 2) {
-              penalidadeDente += 600;
+            if (topoDiferente > 1) {
+              penalidadeDente += 25000 + topoDiferente * 10;
+            }
+            if (baseDiferente > 1) {
+              penalidadeDente += 25000 + baseDiferente * 10;
             }
           }
 
+          // Peças na mesma coluna horizontal: evitar degrau/dente lateral
           const mesmaColunaX = cx < ox + ow + serra && cx + larg + serra > ox;
-          if (mesmaColunaX && Math.abs(cy - (oy + oh + serra)) > 1 && Math.abs(cy - oy) > 1 && cy > minY) {
-            penalidadeDente += 800;
+          if (mesmaColunaX) {
+            const encostadaY =
+              Math.abs(cy - (oy + oh + serra)) <= 1 ||
+              Math.abs(cy + comp + serra - oy) <= 1 ||
+              Math.abs(cy - oy) <= 1;
+            if (!encostadaY && cy > minY) {
+              penalidadeDente += 30000;
+            }
+
+            const esqDiferente = Math.abs(cx - ox);
+            const dirDiferente = Math.abs((cx + larg) - (ox + ow));
+            if (esqDiferente > 1) {
+              penalidadeDente += 20000 + esqDiferente * 10;
+            }
+            if (dirDiferente > 1) {
+              penalidadeDente += 20000 + dirDiferente * 10;
+            }
           }
         });
 

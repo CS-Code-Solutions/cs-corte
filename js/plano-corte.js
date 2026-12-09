@@ -688,10 +688,10 @@
 
   function resolverEncaixeSeccionadora(chapa, desejadoX, desejadoY, larg, comp, ignorarIdx, serra) {
     const refilo = obterRefiloPlano();
-    const minX = refilo;
-    const minY = refilo;
-    const maxX = Math.max(minX, Number(chapa.largura || 1850) - refilo - larg);
-    const maxY = Math.max(minY, Number(chapa.comprimento || 2750) - refilo - comp);
+    const minX = Math.round(refilo);
+    const minY = Math.round(refilo);
+    const maxX = Math.round(Math.max(minX, Number(chapa.largura || 1850) - refilo - larg));
+    const maxY = Math.round(Math.max(minY, Number(chapa.comprimento || 2750) - refilo - comp));
 
     const outrasPecas = (chapa.pecas || [])
       .map((p, idx) => ({ p, idx }))
@@ -710,33 +710,84 @@
       return { valido: false };
     }
 
-    const candidatos = [];
-    const posXs = new Set([minX, clampedX, maxX]);
-    const posYs = new Set([minY, clampedY, maxY]);
+    const linhasYAlinhadas = new Set([minY, clampedY, maxY]);
+    const colunasXAlinhadas = new Set([minX, clampedX, maxX]);
 
     outrasPecas.forEach(({ p }) => {
-      const ox = Number(p.x || 0);
-      const oy = Number(p.y || 0);
-      const ow = Number(p.largura || 0);
-      const oh = Number(p.comprimento || 0);
+      const ox = Math.round(Number(p.x || 0));
+      const oy = Math.round(Number(p.y || 0));
+      const ow = Math.round(Number(p.largura || 0));
+      const oh = Math.round(Number(p.comprimento || 0));
 
-      posXs.add(Math.round(ox + ow + serra));
-      posXs.add(Math.round(ox - larg - serra));
-      posXs.add(Math.round(ox));
+      colunasXAlinhadas.add(minX);
+      colunasXAlinhadas.add(ox);
+      colunasXAlinhadas.add(Math.round(ox + ow + serra));
+      colunasXAlinhadas.add(Math.round(ox - larg - serra));
 
-      posYs.add(Math.round(oy + oh + serra));
-      posYs.add(Math.round(oy - comp - serra));
-      posYs.add(Math.round(oy));
+      linhasYAlinhadas.add(minY);
+      linhasYAlinhadas.add(oy);
+      linhasYAlinhadas.add(Math.round(oy + oh + serra));
+      linhasYAlinhadas.add(Math.round(oy - comp - serra));
     });
 
-    posYs.forEach((cy) => {
+    const candidatos = [];
+
+    linhasYAlinhadas.forEach((cy) => {
       if (cy < minY || cy > maxY) return;
-      posXs.forEach((cx) => {
+
+      // Verifica se 'cy' respeita o alinhamento de faixa/linha das peças vizinhas
+      const yLimpo = outrasPecas.some(({ p }) => {
+        const oy = Math.round(Number(p.y || 0));
+        const oh = Math.round(Number(p.comprimento || 0));
+        return (
+          Math.abs(cy - oy) <= 1 ||
+          Math.abs(cy - (oy + oh + serra)) <= 1 ||
+          Math.abs(cy + comp + serra - oy) <= 1
+        );
+      }) || Math.abs(cy - minY) <= 1;
+
+      colunasXAlinhadas.forEach((cx) => {
         if (cx < minX || cx > maxX) return;
-        if (!temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) {
-          const dist = Math.hypot(cx - clampedX, cy - clampedY);
-          candidatos.push({ x: Math.round(cx), y: Math.round(cy), dist });
-        }
+        if (temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) return;
+
+        // Verifica se há degrau/dente lateral com alguma peça na mesma faixa vertical
+        let penalidadeDente = 0;
+        if (!yLimpo) penalidadeDente += 2500;
+
+        outrasPecas.forEach(({ p }) => {
+          const ox = Math.round(Number(p.x || 0));
+          const oy = Math.round(Number(p.y || 0));
+          const ow = Math.round(Number(p.largura || 0));
+          const oh = Math.round(Number(p.comprimento || 0));
+
+          const mesmaFaixaY = cy < oy + oh + serra && cy + comp + serra > oy;
+          if (mesmaFaixaY) {
+            const encostadaX =
+              Math.abs(cx - (ox + ow + serra)) <= 1 ||
+              Math.abs(cx + larg + serra - ox) <= 1 ||
+              Math.abs(cx - ox) <= 1;
+            if (!encostadaX && cx > minX) {
+              penalidadeDente += 1200;
+            }
+            // Evita deixar um "dente" vertical sobrando quando a peça é mais curta que a faixa
+            const baseDiferente = Math.abs((cy + comp) - (oy + oh));
+            if (Math.abs(cy - oy) <= 1 && baseDiferente > 2) {
+              penalidadeDente += 600;
+            }
+          }
+
+          const mesmaColunaX = cx < ox + ow + serra && cx + larg + serra > ox;
+          if (mesmaColunaX && Math.abs(cy - (oy + oh + serra)) > 1 && Math.abs(cy - oy) > 1 && cy > minY) {
+            penalidadeDente += 800;
+          }
+        });
+
+        const dist = Math.hypot(cx - clampedX, cy - clampedY);
+        candidatos.push({
+          x: Math.round(cx),
+          y: Math.round(cy),
+          score: penalidadeDente + dist
+        });
       });
     });
 
@@ -744,7 +795,7 @@
       return { valido: false };
     }
 
-    candidatos.sort((a, b) => a.dist - b.dist);
+    candidatos.sort((a, b) => a.score - b.score);
     return {
       valido: true,
       x: candidatos[0].x,

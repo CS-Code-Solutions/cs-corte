@@ -231,6 +231,12 @@
     return selectSentido && selectSentido.value === 'comprido' ? 'comprido' : 'padrao';
   }
 
+  function obterMultiplicadorAtivo() {
+    const inputMult = document.getElementById('multiplicadorLoteOtimizacao');
+    const val = parseInt(Number(inputMult?.value || 1), 10);
+    return Number.isFinite(val) && val >= 1 ? Math.min(val, 500) : 1;
+  }
+
   function atualizarBadgeResumo(cfgBase) {
     const badge = document.getElementById('badgeResumoConfig');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
@@ -238,8 +244,10 @@
     const espChapa = Number(inputEsp?.value || cfgBase?.espessuraPadraoMm || 15);
     const espSerra = Number(cfgBase?.serraKerfMm ?? 3.5);
     const sentidoLabel = obterSentidoChapaAtivo() === 'comprido' ? 'Ao Comprido' : 'Padrão';
+    const mult = obterMultiplicadorAtivo();
+    const multTag = mult > 1 ? ` | Conjunto ${mult}×` : '';
     const qtdArq = loteArquivos.length > 0 ? ` | ${loteArquivos.length} arq.` : '';
-    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${qtdArq}`;
+    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${multTag}${qtdArq}`;
   }
 
   function reconstruirMapaCores() {
@@ -268,24 +276,33 @@
       return;
     }
 
-    const totalPecas = loteArquivos.reduce((acc, a) => acc + a.totalPecas, 0);
+    const mult = obterMultiplicadorAtivo();
+    const totalPecasBase = loteArquivos.reduce((acc, a) => acc + a.totalPecas, 0);
+    const totalPecasMultiplicado = totalPecasBase * mult;
+
     const chips = loteArquivos
       .map((a, idx) => {
         const cor = obterCorPorChave(`arq:${a.nome}`);
+        const qtdExibida = mult > 1 ? `${a.totalPecas}×${mult} = ${a.totalPecas * mult} pç` : `${a.totalPecas} pç`;
         return `
         <span class="arquivo-chip">
           <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
-          <strong>${escapar(a.nome)}</strong> (${a.totalPecas} pç)
+          <strong>${escapar(a.nome)}</strong> (${qtdExibida})
           <button type="button" class="chip-remove" data-remove-arq="${idx}" title="Remover arquivo" aria-label="Remover ${escapar(a.nome)}">×</button>
         </span>
       `;
       })
       .join('');
 
+    const detalheMult =
+      mult > 1
+        ? `${totalPecasBase} peça(s) × ${mult} conjunto(s) = <strong>${totalPecasMultiplicado} peça(s)</strong>`
+        : `${totalPecasBase} peça(s) consolidadas na mesma configuração de chapa`;
+
     box.classList.remove('hidden');
     box.innerHTML = `
       <div class="arquivos-lote-header">
-        <span><strong>Arquivos no lote (${loteArquivos.length}):</strong> ${totalPecas} peça(s) consolidadas na mesma configuração de chapa</span>
+        <span><strong>Arquivos no lote (${loteArquivos.length}):</strong> ${detalheMult}</span>
       </div>
       <div class="arquivos-chips-wrap">${chips}</div>
     `;
@@ -349,6 +366,9 @@
       return;
     }
 
+    const mult = plano.configuracao?.multiplicadorConjunto || 1;
+    const subPecas = mult > 1 ? ` (${mult}× conjuntos)` : '';
+
     container.classList.remove('hidden');
     container.innerHTML = `
       <div class="stat-card">
@@ -356,7 +376,7 @@
         <strong class="stat-value">${plano.totalChapas}</strong>
       </div>
       <div class="stat-card">
-        <span class="stat-label">Peças Alocadas</span>
+        <span class="stat-label">Peças Alocadas${subPecas}</span>
         <strong class="stat-value">${plano.totalPecasAlocadas}</strong>
       </div>
       <div class="stat-card">
@@ -515,6 +535,7 @@
 
     const cfgBase = await obterConfiguracaoBase();
     atualizarBadgeResumo(cfgBase);
+    renderizarListaArquivos();
 
     if (loteArquivos.length === 0) {
       ultimoPlanoCalculado = null;
@@ -533,6 +554,7 @@
     reconstruirMapaCores();
 
     const sentidoChapa = obterSentidoChapaAtivo();
+    const multiplicador = obterMultiplicadorAtivo();
     const todasValidas = [];
     const todasInvalidas = [];
 
@@ -540,8 +562,10 @@
       todasInvalidas.push(...(arq.pecasInvalidas || []));
       (arq.pecasValidas || []).forEach((p) => {
         const materialFinal = obterMaterialConsolidadoAtivo(p.material);
+        const qtdBase = Math.max(1, parseInt(p.quantidade || 1, 10));
         todasValidas.push({
           ...p,
+          quantidade: qtdBase * multiplicador,
           origem: p.origem || arq.nome,
           material: materialFinal,
           espessuraChapa: obterEspessuraChapaAtiva(materialFinal)
@@ -550,10 +574,11 @@
     });
 
     const tituloInput = document.getElementById('tituloProjetoCorte')?.value.trim();
+    const sufixoMult = multiplicador > 1 ? ` (${multiplicador}x)` : '';
     const tituloPadrao =
       loteArquivos.length === 1
-        ? loteArquivos[0].nome.replace(/\.[^.]+$/, '')
-        : `Lote (${loteArquivos.length} arquivos)`;
+        ? `${loteArquivos[0].nome.replace(/\.[^.]+$/, '')}${sufixoMult}`
+        : `Lote (${loteArquivos.length} arquivos)${sufixoMult}`;
     const titulo = tituloInput || tituloPadrao;
 
     const resultadoBase = window.CorteEngine.gerarPlanoCorte({
@@ -568,7 +593,6 @@
       }
     });
 
-    // Propaga origem e op para cada peça alocada dentro das chapas
     (resultadoBase.alternativas || []).forEach((alt) => {
       (alt.grupos || []).forEach((grp) => {
         (grp.chapas || []).forEach((chapa) => {
@@ -591,6 +615,7 @@
       comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
       larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm,
       sentidoChapa,
+      multiplicadorConjunto: multiplicador,
       arquivosConsolidados: loteArquivos.map((a) => a.nome)
     };
 
@@ -760,6 +785,7 @@
     const selectMat = document.getElementById('selectMaterialOtimizacao');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     const selectSentido = document.getElementById('sentidoChapaOtimizacao');
+    const inputMult = document.getElementById('multiplicadorLoteOtimizacao');
     const listaBox = document.getElementById('listaArquivosCarregados');
     const paginadorBox = document.getElementById('paginadorAlternativasContainer');
 
@@ -832,6 +858,14 @@
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
         agendarRecalculo(120);
+      });
+    }
+
+    if (inputMult) {
+      inputMult.addEventListener('input', async () => {
+        const cfgBase = await obterConfiguracaoBase();
+        atualizarBadgeResumo(cfgBase);
+        agendarRecalculo(220);
       });
     }
 

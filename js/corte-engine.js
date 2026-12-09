@@ -117,6 +117,33 @@
     return passos;
   }
 
+  function obterOrientacoesPermitidas(item, sentidoChapa, largUtil, compUtil) {
+    const travarPorVeio =
+      item.respeitarVeio === true ||
+      item.permitirRotacao === false ||
+      item.orientacaoVeio === 'comprimento' ||
+      item.orientacaoVeio === 'largura';
+
+    if (travarPorVeio) {
+      // Mantém a orientação original da peça sem girar 90°
+      const w = item.largura;
+      const h = item.comprimento;
+      return [{ w, h, rot: false }].filter((o) => o.w <= largUtil && o.h <= compUtil);
+    }
+
+    if (sentidoChapa === 'comprido') {
+      return [
+        { w: item.comprimento, h: item.largura, rot: true },
+        { w: item.largura, h: item.comprimento, rot: false }
+      ].filter((o) => o.w <= largUtil && o.h <= compUtil);
+    }
+
+    return [
+      { w: item.largura, h: item.comprimento, rot: false },
+      { w: item.comprimento, h: item.largura, rot: true }
+    ].filter((o) => o.w <= largUtil && o.h <= compUtil);
+  }
+
   function calcularEstrategia(pecas, cfg, estrategia) {
     const {
       serra,
@@ -150,7 +177,12 @@
           comprimento: Number(peca.comprimento),
           largura: Number(peca.largura),
           material,
-          espessuraChapa: espChapa
+          espessuraChapa: espChapa,
+          op: peca.op || '',
+          origem: peca.origem || '',
+          respeitarVeio: Boolean(peca.respeitarVeio),
+          permitirRotacao: peca.permitirRotacao !== false && !peca.respeitarVeio,
+          orientacaoVeio: peca.orientacaoVeio || 'livre'
         });
       }
     });
@@ -191,19 +223,9 @@
 
       ordenadas.forEach((item) => {
         let alocado = false;
+        const orientacoes = obterOrientacoesPermitidas(item, sentidoChapa, largUtil, compUtil);
 
         for (const chapa of chapas) {
-          const orientacoes =
-            sentidoChapa === 'comprido'
-              ? [
-                  { w: item.comprimento, h: item.largura, rot: true },
-                  { w: item.largura, h: item.comprimento, rot: false }
-                ].filter((o) => o.w <= largUtil && o.h <= compUtil)
-              : [
-                  { w: item.largura, h: item.comprimento, rot: false },
-                  { w: item.comprimento, h: item.largura, rot: true }
-                ].filter((o) => o.w <= largUtil && o.h <= compUtil);
-
           for (const ori of orientacoes) {
             const precisaSerraX = chapa.pecas.length > 0 ? serra : 0;
             if (
@@ -219,6 +241,10 @@
                 largura: ori.w,
                 comprimento: ori.h,
                 rotacionada: ori.rot,
+                respeitarVeio: item.respeitarVeio,
+                orientacaoVeio: item.orientacaoVeio,
+                op: item.op,
+                origem: item.origem,
                 espessuraChapa: grupo.espessuraChapa
               });
               chapa.cursorX = x + ori.w;
@@ -243,6 +269,10 @@
                 largura: ori.w,
                 comprimento: ori.h,
                 rotacionada: ori.rot,
+                respeitarVeio: item.respeitarVeio,
+                orientacaoVeio: item.orientacaoVeio,
+                op: item.op,
+                origem: item.origem,
                 espessuraChapa: grupo.espessuraChapa
               });
               chapa.cursorX += ori.w;
@@ -254,35 +284,26 @@
           if (alocado) break;
         }
 
-        if (!alocado) {
+        if (!alocado && orientacoes.length > 0) {
           const novaChapa = criarNovaChapa();
-          const orientacoes =
-            sentidoChapa === 'comprido'
-              ? [
-                  { w: item.comprimento, h: item.largura, rot: true },
-                  { w: item.largura, h: item.comprimento, rot: false }
-                ].filter((o) => o.w <= largUtil && o.h <= compUtil)
-              : [
-                  { w: item.largura, h: item.comprimento, rot: false },
-                  { w: item.comprimento, h: item.largura, rot: true }
-                ].filter((o) => o.w <= largUtil && o.h <= compUtil);
-
-          if (orientacoes.length > 0) {
-            const ori = orientacoes[0];
-            novaChapa.pecas.push({
-              id: item.id,
-              x: novaChapa.cursorX,
-              y: novaChapa.cursorY,
-              largura: ori.w,
-              comprimento: ori.h,
-              rotacionada: ori.rot,
-              espessuraChapa: grupo.espessuraChapa
-            });
-            novaChapa.cursorX += ori.w;
-            novaChapa.alturaFaixa = ori.h;
-            chapas.push(novaChapa);
-            alocado = true;
-          }
+          const ori = orientacoes[0];
+          novaChapa.pecas.push({
+            id: item.id,
+            x: novaChapa.cursorX,
+            y: novaChapa.cursorY,
+            largura: ori.w,
+            comprimento: ori.h,
+            rotacionada: ori.rot,
+            respeitarVeio: item.respeitarVeio,
+            orientacaoVeio: item.orientacaoVeio,
+            op: item.op,
+            origem: item.origem,
+            espessuraChapa: grupo.espessuraChapa
+          });
+          novaChapa.cursorX += ori.w;
+          novaChapa.alturaFaixa = ori.h;
+          chapas.push(novaChapa);
+          alocado = true;
         }
 
         if (alocado) {
@@ -338,6 +359,7 @@
         : 1850;
 
     const sentidoChapa = configuracao.sentidoChapa === 'comprido' ? 'comprido' : 'padrao';
+    const sentidoVeio = configuracao.sentidoVeio || 'livre';
     const refilo = Number(configuracao.margemRefilo) >= 0 ? Number(configuracao.margemRefilo) : 10;
 
     const maiorLado = Math.max(compBase, largBase);
@@ -356,7 +378,8 @@
       largUtil,
       compUtil,
       refilo,
-      sentidoChapa
+      sentidoChapa,
+      sentidoVeio
     };
 
     const descricoes = {
@@ -379,7 +402,6 @@
     const minChapas =
       comChapas.length > 0 ? Math.min(...comChapas.map((c) => c.totalChapas)) : 0;
 
-    // Mantém alternativas com o mesmo número mínimo de chapas, evitando duplicatas exatas de aproveitamento/área
     const alternativas = [];
     comChapas
       .filter((c) => c.totalChapas === minChapas)
@@ -407,6 +429,7 @@
         comprimentoChapa: comprimentoPlano,
         larguraChapa: larguraPlano,
         sentidoChapa,
+        sentidoVeio,
         margemRefilo: refilo
       },
       grupos: escolhida.grupos,

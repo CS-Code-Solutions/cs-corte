@@ -1,18 +1,21 @@
 (function () {
   const { auth, db } = window.CorteFirebase || {};
   const STORAGE_MATERIAIS_KEY = 'corte_materiais_local_v1';
+  const STORAGE_CORTE_LIVRE_KEY = 'corte_livre_itens_v1';
 
+  // Cores exclusivas das peças (verde e cinza-ardósia reservados apenas para sobra/retalho)
   const PALETA_CORES = [
     { fill: '#dbeafe', stroke: '#1d4ed8', dot: '#2563eb' }, // Azul
-    { fill: '#dcfce7', stroke: '#15803d', dot: '#16a34a' }, // Verde
     { fill: '#fce7f3', stroke: '#be185d', dot: '#db2777' }, // Rosa
     { fill: '#f3e8ff', stroke: '#7e22ce', dot: '#9333ea' }, // Roxo
     { fill: '#ffedd5', stroke: '#c2410c', dot: '#ea580c' }, // Laranja
     { fill: '#cffafe', stroke: '#0e7490', dot: '#0891b2' }, // Ciano
     { fill: '#fef9c3', stroke: '#a16207', dot: '#ca8a04' }, // Amarelo
-    { fill: '#e0e7ff', stroke: '#4338ca', dot: '#4f46e5' }  // Índigo
+    { fill: '#e0e7ff', stroke: '#4338ca', dot: '#4f46e5' }, // Índigo
+    { fill: '#ffe4e6', stroke: '#be123c', dot: '#e11d48' }  // Carmim
   ];
 
+  // Cores fixas e reservadas (nunca usadas nas peças)
   const ESTILO_SOBRA_REUTILIZAVEL = {
     fill: '#dcfce7',
     stroke: '#15803d',
@@ -31,6 +34,8 @@
   let indiceAlternativaAtual = 0;
   let materiaisCadastrados = [];
   let loteArquivos = [];
+  let itensCorteLivre = [];
+  let abaOrigemAtiva = 'arquivos';
   let mapaMetaPecas = new Map();
   let mapaCoresChave = new Map();
   let timerRecalculo = null;
@@ -81,7 +86,6 @@
   function ehSobraReutilizavel(ret) {
     const w = Number(ret?.largura || 0);
     const h = Number(ret?.comprimento || 0);
-    // Sobra útil para reaproveitamento: pelo menos 150 mm em ambos os lados
     return w >= 150 && h >= 150;
   }
 
@@ -110,6 +114,40 @@
       }
     } catch (e) {}
     return [];
+  }
+
+  function salvarCorteLivreLocal() {
+    try {
+      sessionStorage.setItem(STORAGE_CORTE_LIVRE_KEY, JSON.stringify(itensCorteLivre));
+    } catch (e) {}
+  }
+
+  function lerCorteLivreLocal() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_CORTE_LIVRE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function obterLoteConsolidadoCompleto() {
+    const lista = [...loteArquivos];
+    if (itensCorteLivre.length > 0) {
+      const totalPecasLivre = itensCorteLivre.reduce(
+        (acc, p) => acc + (parseInt(p.quantidade, 10) || 1),
+        0
+      );
+      lista.push({
+        nome: 'Corte Livre',
+        totalPecas: totalPecasLivre,
+        pecasValidas: itensCorteLivre.map((p) => ({ ...p })),
+        pecasInvalidas: []
+      });
+    }
+    return lista;
   }
 
   function normalizarMaterial(raw) {
@@ -271,6 +309,14 @@
   }
 
   function interpretarVeioPeca(peca, modoVeio) {
+    if (peca.respeitarVeio === true) {
+      return {
+        respeitarVeio: true,
+        permitirRotacao: false,
+        orientacaoVeio: peca.orientacaoVeio || 'comprimento'
+      };
+    }
+
     if (modoVeio === 'travado') {
       return {
         respeitarVeio: true,
@@ -338,15 +384,159 @@
         : '';
     const mult = obterMultiplicadorAtivo();
     const multTag = mult > 1 ? ` | Conjunto ${mult}×` : '';
-    const qtdArq = loteArquivos.length > 0 ? ` | ${loteArquivos.length} arq.` : '';
-    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${veioTag}${multTag}${qtdArq}`;
+    const loteCompleto = obterLoteConsolidadoCompleto();
+    const qtdFontes = loteCompleto.length > 0 ? ` | ${loteCompleto.length} fonte(s)` : '';
+    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${veioTag}${multTag}${qtdFontes}`;
+  }
+
+  function alternarAbaOrigem(aba) {
+    abaOrigemAtiva = aba === 'corte-livre' ? 'corte-livre' : 'arquivos';
+
+    const btnArq = document.getElementById('tabBtnImportarArquivos');
+    const btnLivre = document.getElementById('tabBtnCorteLivre');
+    const wrapArq = document.getElementById('painelAbaArquivosWrap');
+    const wrapLivre = document.getElementById('painelAbaCorteLivreWrap');
+
+    if (btnArq) {
+      btnArq.className = abaOrigemAtiva === 'arquivos' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    }
+    if (btnLivre) {
+      btnLivre.className = abaOrigemAtiva === 'corte-livre' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    }
+    if (wrapArq) {
+      wrapArq.classList.toggle('hidden', abaOrigemAtiva !== 'arquivos');
+    }
+    if (wrapLivre) {
+      wrapLivre.classList.toggle('hidden', abaOrigemAtiva !== 'corte-livre');
+    }
+  }
+
+  function atualizarMiniaturaCorteLivre() {
+    const box = document.getElementById('miniaturaCorteLivreBox');
+    const legenda = document.getElementById('legendaMiniaturaCorteLivre');
+    if (!box || !legenda) return;
+
+    const larg = Number(document.getElementById('livreLarguraMm')?.value || 0);
+    const comp = Number(document.getElementById('livreComprimentoMm')?.value || 0);
+    const travarVeio = Boolean(document.getElementById('livreRespeitarVeio')?.checked);
+    const idPeca = String(document.getElementById('livreIdPeca')?.value || '').trim() || 'PEÇA';
+
+    if (!Number.isFinite(larg) || larg < 10 || !Number.isFinite(comp) || comp < 10) {
+      box.innerHTML = `<div style="width:128px;height:96px;border:1px dashed #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:0.74rem;color:#64748b;text-align:center;padding:0.25rem;">Sem medidas</div>`;
+      legenda.textContent = 'Digite largura e comprimento (mín. 10 mm)';
+      return;
+    }
+
+    const cor = obterCorPorChave('arq:Corte Livre');
+    const pad = Math.max(larg, comp) * 0.14;
+    const vbW = larg + pad * 2;
+    const vbH = comp + pad * 2;
+    const fontSize = Math.max(18, Math.min(larg, comp) * 0.22);
+
+    box.innerHTML = `
+      <svg viewBox="0 0 ${vbW} ${vbH}" style="width:140px;height:106px;background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;" role="img" aria-label="Miniatura de ${escapar(idPeca)}">
+        <rect x="${pad}" y="${pad}" width="${larg}" height="${comp}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="${Math.max(2, Math.min(larg, comp) * 0.03)}" />
+        <text x="${pad + larg / 2}" y="${pad + comp / 2}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}" fill="#0f172a" font-family="sans-serif">${Math.round(larg)}×${Math.round(comp)}</text>
+      </svg>
+    `;
+
+    legenda.textContent = `${idPeca}: ${Math.round(larg)} × ${Math.round(comp)} mm${travarVeio ? ' • [VEIO]' : ''}`;
+  }
+
+  function renderizarListaCorteLivre() {
+    const lista = document.getElementById('listaPecasCorteLivre');
+    if (!lista) return;
+
+    if (itensCorteLivre.length === 0) {
+      lista.innerHTML = '';
+      return;
+    }
+
+    const cor = obterCorPorChave('arq:Corte Livre');
+    lista.innerHTML = itensCorteLivre
+      .map(
+        (item, idx) => `
+        <span class="arquivo-chip">
+          <span style="width:9px;height:9px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
+          <strong>${escapar(item.id)}</strong> (${item.largura}×${item.comprimento} mm, ${item.quantidade}×${item.respeitarVeio ? ' [VEIO]' : ''})
+          <button type="button" class="chip-remove" data-remove-livre="${idx}" title="Remover peça avulsa">×</button>
+        </span>
+      `
+      )
+      .join('');
+  }
+
+  function limparCamposCorteLivre(limparItens = false) {
+    const inpId = document.getElementById('livreIdPeca');
+    const inpLarg = document.getElementById('livreLarguraMm');
+    const inpComp = document.getElementById('livreComprimentoMm');
+    const inpQtd = document.getElementById('livreQuantidade');
+    const chkVeio = document.getElementById('livreRespeitarVeio');
+
+    if (inpId) inpId.value = '';
+    if (inpLarg) inpLarg.value = '';
+    if (inpComp) inpComp.value = '';
+    if (inpQtd) inpQtd.value = '1';
+    if (chkVeio) chkVeio.checked = false;
+
+    if (limparItens) {
+      itensCorteLivre = [];
+      salvarCorteLivreLocal();
+      renderizarListaCorteLivre();
+    }
+
+    atualizarMiniaturaCorteLivre();
+  }
+
+  async function adicionarPecaCorteLivre() {
+    const inpId = document.getElementById('livreIdPeca');
+    const inpLarg = document.getElementById('livreLarguraMm');
+    const inpComp = document.getElementById('livreComprimentoMm');
+    const inpQtd = document.getElementById('livreQuantidade');
+    const chkVeio = document.getElementById('livreRespeitarVeio');
+
+    const largura = Number(inpLarg?.value || 0);
+    const comprimento = Number(inpComp?.value || 0);
+    const quantidade = Math.max(1, parseInt(Number(inpQtd?.value || 1), 10) || 1);
+    const respeitarVeio = Boolean(chkVeio?.checked);
+
+    if (!Number.isFinite(largura) || largura < 10 || !Number.isFinite(comprimento) || comprimento < 10) {
+      notificar('Informe largura e comprimento válidos (mínimo 10 mm).', 'warning');
+      return;
+    }
+
+    const seq = itensCorteLivre.length + 1;
+    const id = String(inpId?.value || '').trim() || `LIVRE-${seq}`;
+
+    itensCorteLivre.push({
+      id,
+      largura: Math.round(largura),
+      comprimento: Math.round(comprimento),
+      quantidade,
+      respeitarVeio,
+      permitirRotacao: !respeitarVeio,
+      orientacaoVeio: respeitarVeio ? 'comprimento' : 'livre',
+      origem: 'Corte Livre'
+    });
+
+    salvarCorteLivreLocal();
+    reconstruirMapaCores();
+    renderizarListaCorteLivre();
+
+    if (inpId) inpId.value = '';
+    if (inpQtd) inpQtd.value = '1';
+    atualizarMiniaturaCorteLivre();
+
+    await consolidarERecalcular(false);
+    notificar(`Peça "${id}" (${Math.round(largura)}×${Math.round(comprimento)} mm) enviada ao plano.`, 'success');
   }
 
   function reconstruirMapaCores() {
     mapaCoresChave = new Map();
     mapaMetaPecas = new Map();
 
-    loteArquivos.forEach((arq) => {
+    const loteCompleto = obterLoteConsolidadoCompleto();
+    loteCompleto.forEach((arq) => {
       (arq.pecasValidas || []).forEach((p) => {
         mapaMetaPecas.set(p.id, { origem: arq.nome, op: p.op || '' });
         if (p.op) {
@@ -362,25 +552,31 @@
     const box = document.getElementById('listaArquivosCarregados');
     if (!box) return;
 
-    if (!loteArquivos || loteArquivos.length === 0) {
+    const loteCompleto = obterLoteConsolidadoCompleto();
+    if (loteCompleto.length === 0) {
       box.classList.add('hidden');
       box.innerHTML = '';
       return;
     }
 
     const mult = obterMultiplicadorAtivo();
-    const totalPecasBase = loteArquivos.reduce((acc, a) => acc + a.totalPecas, 0);
+    const totalPecasBase = loteCompleto.reduce((acc, a) => acc + a.totalPecas, 0);
     const totalPecasMultiplicado = totalPecasBase * mult;
 
-    const chips = loteArquivos
-      .map((a, idx) => {
+    const chips = loteCompleto
+      .map((a) => {
         const cor = obterCorPorChave(`arq:${a.nome}`);
         const qtdExibida = mult > 1 ? `${a.totalPecas}×${mult} = ${a.totalPecas * mult} pç` : `${a.totalPecas} pç`;
+        const idxArq = loteArquivos.findIndex((item) => item.nome === a.nome);
+        const btnRemover =
+          idxArq >= 0
+            ? `<button type="button" class="chip-remove" data-remove-arq="${idxArq}" title="Remover arquivo" aria-label="Remover ${escapar(a.nome)}">×</button>`
+            : `<button type="button" class="chip-remove" data-limpar-livre-chip="1" title="Limpar peças do Corte Livre" aria-label="Limpar Corte Livre">×</button>`;
         return `
         <span class="arquivo-chip">
           <span style="width:10px;height:10px;border-radius:999px;background:${cor.dot};border:1px solid ${cor.stroke};display:inline-block;"></span>
           <strong>${escapar(a.nome)}</strong> (${qtdExibida})
-          <button type="button" class="chip-remove" data-remove-arq="${idx}" title="Remover arquivo" aria-label="Remover ${escapar(a.nome)}">×</button>
+          ${btnRemover}
         </span>
       `;
       })
@@ -394,7 +590,7 @@
     box.classList.remove('hidden');
     box.innerHTML = `
       <div class="arquivos-lote-header">
-        <span><strong>Arquivos no lote (${loteArquivos.length}):</strong> ${detalheMult}</span>
+        <span><strong>Itens no lote (${loteCompleto.length}):</strong> ${detalheMult}</span>
       </div>
       <div class="arquivos-chips-wrap">${chips}</div>
     `;
@@ -451,12 +647,20 @@
     return Number.isFinite(s) && s >= 0 ? s : 3.5;
   }
 
+  function obterRefiloPlano() {
+    const r = Number(ultimoPlanoCalculado?.configuracao?.margemRefilo ?? 10);
+    return Number.isFinite(r) && r >= 0 ? r : 10;
+  }
+
   function temSobreposicao(chapa, candX, candY, larg, comp, ignorarIdx, serra) {
     const margin = Math.max(0, serra);
-    const maxW = Number(chapa.largura || 1850);
-    const maxH = Number(chapa.comprimento || 2750);
+    const refilo = obterRefiloPlano();
+    const minX = refilo;
+    const minY = refilo;
+    const maxW = Number(chapa.largura || 1850) - refilo;
+    const maxH = Number(chapa.comprimento || 2750) - refilo;
 
-    if (candX < 0 || candY < 0 || candX + larg > maxW || candY + comp > maxH) {
+    if (candX < minX || candY < minY || candX + larg > maxW || candY + comp > maxH) {
       return true;
     }
 
@@ -480,86 +684,105 @@
     return false;
   }
 
-  function resolverPosicaoSemSobreposicao(chapa, desejadoX, desejadoY, larg, comp, ignorarIdx, serra) {
-    const maxX = Math.max(0, Number(chapa.largura || 1850) - larg);
-    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - comp);
+  /**
+   * Encaixe guilhotina para seccionadora:
+   * - Encosta na peça mais próxima da mesma faixa (alinhada em Y e mesma altura de corte, evitando dente/degrau)
+   * - Mantém exatamente o espaço da lâmina (serra) entre peças vizinhas
+   * - Se não houver encaixe válido da mesma altura sem dente, retorna valido: false para devolver a peça ao lugar
+   */
+  function resolverEncaixeSeccionadora(chapa, desejadoX, desejadoY, larg, comp, ignorarIdx, serra) {
+    const refilo = obterRefiloPlano();
+    const minX = refilo;
+    const minY = refilo;
+    const maxX = Math.max(minX, Number(chapa.largura || 1850) - refilo - larg);
+    const maxY = Math.max(minY, Number(chapa.comprimento || 2750) - refilo - comp);
 
-    const baseX = Math.round(Math.max(0, Math.min(maxX, desejadoX)));
-    const baseY = Math.round(Math.max(0, Math.min(maxY, desejadoY)));
+    const outrasPecas = (chapa.pecas || [])
+      .map((p, idx) => ({ p, idx }))
+      .filter((item) => item.idx !== ignorarIdx);
 
-    if (!temSobreposicao(chapa, baseX, baseY, larg, comp, ignorarIdx, serra)) {
-      return { x: baseX, y: baseY, ajustada: false };
+    if (outrasPecas.length === 0) {
+      if (!temSobreposicao(chapa, minX, minY, larg, comp, ignorarIdx, serra)) {
+        return { valido: true, x: minX, y: minY, encaixada: true };
+      }
+      return { valido: false };
     }
 
-    const gap = Math.max(1, serra);
-    const candXs = new Set([0, baseX, maxX]);
-    const candYs = new Set([0, baseY, maxY]);
-
-    (chapa.pecas || []).forEach((outra, i) => {
-      if (i === ignorarIdx) return;
-      const ox = Number(outra.x || 0);
-      const oy = Number(outra.y || 0);
-      const ow = Number(outra.largura || 0);
-      const oh = Number(outra.comprimento || 0);
-
-      candXs.add(Math.max(0, Math.min(maxX, Math.round(ox + ow + gap))));
-      candXs.add(Math.max(0, Math.min(maxX, Math.round(ox - larg - gap))));
-      candYs.add(Math.max(0, Math.min(maxY, Math.round(oy + oh + gap))));
-      candYs.add(Math.max(0, Math.min(maxY, Math.round(oy - comp - gap))));
+    // 1) Agrupa faixas existentes por Y
+    const faixasMap = new Map();
+    outrasPecas.forEach(({ p }) => {
+      const chaveY = Number(p.y).toFixed(1);
+      if (!faixasMap.has(chaveY)) {
+        faixasMap.set(chaveY, {
+          y: Number(p.y),
+          altura: Number(p.comprimento),
+          pecas: []
+        });
+      }
+      const f = faixasMap.get(chaveY);
+      f.altura = Math.max(f.altura, Number(p.comprimento));
+      f.pecas.push(p);
     });
 
-    let melhorPos = null;
-    let menorDist = Infinity;
+    const faixas = Array.from(faixasMap.values()).sort((a, b) => a.y - b.y);
+    const candidatos = [];
 
-    for (const cx of candXs) {
-      for (const cy of candYs) {
-        if (!temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) {
-          const dist = Math.hypot(cx - baseX, cy - baseY);
-          if (dist < menorDist) {
-            menorDist = dist;
-            melhorPos = { x: cx, y: cy };
-          }
+    // 2) Tenta encaixar dentro de faixas existentes com MESMA altura de corte (zero dente)
+    faixas.forEach((faixa) => {
+      if (Math.abs(faixa.altura - comp) > 0.1) return;
+
+      const ordenadas = [...faixa.pecas].sort((a, b) => a.x - b.x);
+      const posXs = new Set([minX]);
+
+      ordenadas.forEach((viz) => {
+        const vx = Number(viz.x || 0);
+        const vw = Number(viz.largura || 0);
+        posXs.add(Math.round((vx + vw + serra) * 10) / 10);
+        posXs.add(Math.round((vx - larg - serra) * 10) / 10);
+      });
+
+      posXs.forEach((cx) => {
+        if (cx < minX || cx > maxX) return;
+        if (!temSobreposicao(chapa, cx, faixa.y, larg, comp, ignorarIdx, serra)) {
+          const dist = Math.hypot(cx - desejadoX, faixa.y - desejadoY);
+          candidatos.push({ x: cx, y: faixa.y, dist });
         }
-      }
+      });
+    });
+
+    // 3) Se não couber nas faixas existentes da mesma altura, permite abrir nova faixa limpa abaixo da última faixa
+    const ultimaFaixa = faixas[faixas.length - 1];
+    const yNovaFaixa = Math.round((ultimaFaixa.y + ultimaFaixa.altura + serra) * 10) / 10;
+    if (yNovaFaixa <= maxY && !temSobreposicao(chapa, minX, yNovaFaixa, larg, comp, ignorarIdx, serra)) {
+      const distNova = Math.hypot(minX - desejadoX, yNovaFaixa - desejadoY);
+      candidatos.push({ x: minX, y: yNovaFaixa, dist: distNova + 40 });
     }
 
-    if (melhorPos) {
-      return { x: melhorPos.x, y: melhorPos.y, ajustada: true };
+    if (candidatos.length === 0) {
+      return { valido: false };
     }
 
-    const passo = 20;
-    for (let y = 0; y <= maxY; y += passo) {
-      for (let x = 0; x <= maxX; x += passo) {
-        if (!temSobreposicao(chapa, x, y, larg, comp, ignorarIdx, serra)) {
-          const dist = Math.hypot(x - baseX, y - baseY);
-          if (!melhorPos || dist < menorDist) {
-            menorDist = dist;
-            melhorPos = { x, y };
-          }
-        }
-      }
-    }
-
-    if (melhorPos) {
-      return { x: melhorPos.x, y: melhorPos.y, ajustada: true };
-    }
-
-    return { x: baseX, y: baseY, ajustada: false, semEspacoLivre: true };
+    candidatos.sort((a, b) => a.dist - b.dist);
+    return {
+      valido: true,
+      x: candidatos[0].x,
+      y: candidatos[0].y,
+      encaixada: true
+    };
   }
 
   function recalcularMetricasChapa(chapa) {
     if (!chapa) return;
+    if (window.CorteEngine && typeof window.CorteEngine.recalcularChapaManual === 'function') {
+      window.CorteEngine.recalcularChapaManual(chapa, obterSerraPlano(), obterRefiloPlano());
+      return;
+    }
     const areaChapa = Math.max(1, Number(chapa.largura || 1) * Number(chapa.comprimento || 1));
     const areaPecas = (chapa.pecas || []).reduce(
       (acc, p) => acc + Number(p.largura || 0) * Number(p.comprimento || 0),
       0
     );
     chapa.aproveitamento = Math.min(100, Math.max(0, (areaPecas / areaChapa) * 100));
-
-    chapa.sequenciaCortes = (chapa.pecas || []).map((p, idx) => {
-      const rotInfo = p.rotacionada ? ' (90°)' : '';
-      return `Corte/Posição ${idx + 1}: ${p.id} em X=${Math.round(p.x)}mm, Y=${Math.round(p.y)}mm (${Math.round(p.largura)}×${Math.round(p.comprimento)}mm${rotInfo})`;
-    });
   }
 
   function recalcularMetricasPlano(plano) {
@@ -598,7 +821,7 @@
       return;
     }
     pecaCopiada = JSON.parse(JSON.stringify(sel.peca));
-    notificar(`Peça "${sel.peca.id}" copiada (Ctrl+V para colar).`, 'info');
+    notificar(`Peça "${sel.peca.id}" copiada (Ctrl+V para colar ao lado).`, 'info');
   }
 
   function colarPecaCopiada() {
@@ -612,22 +835,32 @@
     const chapa = ultimoPlanoCalculado.grupos[gIdx]?.chapas?.[cIdx];
     if (!chapa) return;
 
-    salvarSnapshotDesfazer();
-
     const novaPeca = JSON.parse(JSON.stringify(pecaCopiada));
     const serra = obterSerraPlano();
-    const posLivre = resolverPosicaoSemSobreposicao(
+
+    // Tenta colar exatamente ao lado direito da peça copiada (com o espaço da lâmina)
+    const desejadoX = Number(novaPeca.x || 0) + Number(novaPeca.largura || 0) + serra;
+    const desejadoY = Number(novaPeca.y || 0);
+
+    const encaixe = resolverEncaixeSeccionadora(
       chapa,
-      Number(novaPeca.x || 0) + 25,
-      Number(novaPeca.y || 0) + 25,
+      desejadoX,
+      desejadoY,
       Number(novaPeca.largura || 100),
       Number(novaPeca.comprimento || 100),
       -1,
       serra
     );
 
-    novaPeca.x = posLivre.x;
-    novaPeca.y = posLivre.y;
+    if (!encaixe.valido) {
+      notificar('Não há espaço guilhotina compatível nesta chapa para colar a peça sem dente.', 'warning');
+      return;
+    }
+
+    salvarSnapshotDesfazer();
+
+    novaPeca.x = encaixe.x;
+    novaPeca.y = encaixe.y;
     novaPeca.rotulo = '';
 
     chapa.pecas.push(novaPeca);
@@ -636,7 +869,7 @@
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
-    notificar(`Peça "${novaPeca.id}" colada sem sobreposição na Chapa ${cIdx + 1}.`, 'success');
+    notificar(`Peça "${novaPeca.id}" colada lado a lado com folga da lâmina (${serra} mm).`, 'success');
   }
 
   function excluirPecaSelecionada() {
@@ -673,17 +906,8 @@
     const largAntiga = Number(peca.largura || 0);
     const compAntigo = Number(peca.comprimento || 0);
 
-    if (compAntigo > Number(chapa.largura || 0) || largAntiga > Number(chapa.comprimento || 0)) {
-      if (!silencioso) {
-        notificar('A peça girada excede as dimensões da chapa.', 'warning');
-      }
-      return false;
-    }
-
-    salvarSnapshotDesfazer();
-
     const serra = obterSerraPlano();
-    const posLivre = resolverPosicaoSemSobreposicao(
+    const encaixe = resolverEncaixeSeccionadora(
       chapa,
       Number(peca.x || 0),
       Number(peca.y || 0),
@@ -693,22 +917,26 @@
       serra
     );
 
+    if (!encaixe.valido) {
+      if (!silencioso) {
+        notificar('Não é possível girar 90° sem criar degrau/dente ou exceder a chapa.', 'warning');
+      }
+      return false;
+    }
+
+    salvarSnapshotDesfazer();
+
     peca.largura = compAntigo;
     peca.comprimento = largAntiga;
     peca.rotacionada = !peca.rotacionada;
-    peca.x = posLivre.x;
-    peca.y = posLivre.y;
+    peca.x = encaixe.x;
+    peca.y = encaixe.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
     if (!silencioso) {
-      notificar(
-        posLivre.ajustada
-          ? `Peça ${peca.id} girada 90° e ajustada para não sobrepor.`
-          : `Peça ${peca.id} girada 90°.`,
-        'info'
-      );
+      notificar(`Peça ${peca.id} girada 90° e encaixada na seccionadora.`, 'info');
     }
     return true;
   }
@@ -718,10 +946,8 @@
     if (!sel) return;
     const { chapa, peca } = sel;
 
-    salvarSnapshotDesfazer();
-
     const serra = obterSerraPlano();
-    const posLivre = resolverPosicaoSemSobreposicao(
+    const encaixe = resolverEncaixeSeccionadora(
       chapa,
       Number(peca.x || 0) + dx,
       Number(peca.y || 0) + dy,
@@ -731,8 +957,14 @@
       serra
     );
 
-    peca.x = posLivre.x;
-    peca.y = posLivre.y;
+    if (!encaixe.valido) {
+      notificar('Movimento bloqueado: manteria dente/degrau ou sairia da área útil.', 'warning');
+      return;
+    }
+
+    salvarSnapshotDesfazer();
+    peca.x = encaixe.x;
+    peca.y = encaixe.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
@@ -837,34 +1069,34 @@
       return;
     }
 
-    salvarSnapshotDesfazer();
-
     const serra = obterSerraPlano();
-    const posLivre = resolverPosicaoSemSobreposicao(
+    const encaixe = resolverEncaixeSeccionadora(
       chapa,
       Number.isFinite(novoX) ? novoX : 0,
       Number.isFinite(novoY) ? novoY : 0,
       novaLarg,
-      novaComp,
+      novoComp,
       pecaSelecionada.pecaIdx,
       serra
     );
 
+    if (!encaixe.valido) {
+      notificar('Posição ou medida incompatível com corte reto na seccionadora (evitando dente).', 'warning');
+      return;
+    }
+
+    salvarSnapshotDesfazer();
+
     peca.largura = novaLarg;
     peca.comprimento = novoComp;
-    peca.x = posLivre.x;
-    peca.y = posLivre.y;
+    peca.x = encaixe.x;
+    peca.y = encaixe.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
     renderizarPainelEdicaoPeca();
-    notificar(
-      posLivre.ajustada
-        ? `Medidas de ${peca.id} aplicadas e ajustadas sem sobreposição.`
-        : `Medidas de ${peca.id} atualizadas na chapa.`,
-      'success'
-    );
+    notificar(`Medidas de ${peca.id} aplicadas e encaixadas sem folga extra.`, 'success');
   }
 
   function converterClienteParaSvg(svgEl, clientX, clientY) {
@@ -978,7 +1210,7 @@
     grupoEl.parentNode.appendChild(grupoEl);
   }
 
-  function atualizarEstiloSelecaoVisual(container, emColisao = false) {
+  function atualizarEstiloSelecaoVisual(container, emAlerta = false) {
     if (!container) return;
     container.querySelectorAll('.peca-svg-grupo').forEach((grupoEl) => {
       const gIdx = Number(grupoEl.getAttribute('data-grupo-idx'));
@@ -998,7 +1230,7 @@
 
       const rect = grupoEl.querySelector('rect');
       if (rect) {
-        if (estaSel && emColisao) {
+        if (estaSel && emAlerta) {
           rect.setAttribute('stroke', '#dc2626');
           rect.setAttribute('stroke-width', '10');
         } else {
@@ -1048,7 +1280,6 @@
               })
               .join('');
 
-            // Renderiza peças na camada superior (após os retalhos) e peça selecionada por último
             const indicesPecas = (chapa.pecas || []).map((_, pIdx) => pIdx);
             indicesPecas.sort((a, b) => {
               const aSel =
@@ -1224,7 +1455,6 @@
         inicioSvgY: ptSvg.y,
         origX: Number(peca.x || 0),
         origY: Number(peca.y || 0),
-        snapshotSalvo: false,
         moveu: false
       };
 
@@ -1246,10 +1476,6 @@
       const dy = ptSvg.y - inicioSvgY;
 
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-        if (!arrasteAtivo.snapshotSalvo) {
-          salvarSnapshotDesfazer();
-          arrasteAtivo.snapshotSalvo = true;
-        }
         arrasteAtivo.moveu = true;
       }
 
@@ -1273,7 +1499,7 @@
         textEl.setAttribute('y', String(peca.y + peca.comprimento / 2));
       }
 
-      const colidindo = temSobreposicao(
+      const preEncaixe = resolverEncaixeSeccionadora(
         chapa,
         candX,
         candY,
@@ -1282,7 +1508,7 @@
         pecaIdx,
         obterSerraPlano()
       );
-      atualizarEstiloSelecaoVisual(container, colidindo);
+      atualizarEstiloSelecaoVisual(container, !preEncaixe.valido);
 
       const inpX = document.getElementById('editPecaX');
       const inpY = document.getElementById('editPecaY');
@@ -1292,7 +1518,7 @@
 
     window.addEventListener('pointerup', () => {
       if (!arrasteAtivo) return;
-      const { grupoIdx, chapaIdx, pecaIdx, moveu } = arrasteAtivo;
+      const { grupoIdx, chapaIdx, pecaIdx, origX, origY, moveu } = arrasteAtivo;
       arrasteAtivo = null;
 
       if (!moveu || !ultimoPlanoCalculado) return;
@@ -1302,7 +1528,7 @@
       if (!chapa || !peca) return;
 
       const serra = obterSerraPlano();
-      const posLivre = resolverPosicaoSemSobreposicao(
+      const encaixe = resolverEncaixeSeccionadora(
         chapa,
         Number(peca.x || 0),
         Number(peca.y || 0),
@@ -1312,15 +1538,31 @@
         serra
       );
 
-      peca.x = posLivre.x;
-      peca.y = posLivre.y;
+      if (!encaixe.valido) {
+        // Retorna ao lugar original se gerar dente/degrau ou não tiver encaixe guilhotina
+        peca.x = origX;
+        peca.y = origY;
+        renderizarChapas(ultimoPlanoCalculado);
+        notificar(`Peça ${peca.id} retornou ao lugar: altura incompatível criaria dente na seccionadora.`, 'warning');
+        return;
+      }
+
+      // Salva estado anterior para Ctrl+Z antes de confirmar a nova posição encaixada
+      const xAntes = peca.x;
+      const yAntes = peca.y;
+      peca.x = origX;
+      peca.y = origY;
+      salvarSnapshotDesfazer();
+
+      peca.x = encaixe.x;
+      peca.y = encaixe.y;
 
       recalcularMetricasPlano(ultimoPlanoCalculado);
       renderizarResumo(ultimoPlanoCalculado);
       renderizarChapas(ultimoPlanoCalculado);
 
-      if (posLivre.ajustada) {
-        notificar(`Peça ${peca.id} ajustada para espaço livre sem sobrepor.`, 'info');
+      if (Math.abs(xAntes - encaixe.x) > 0.5 || Math.abs(yAntes - encaixe.y) > 0.5) {
+        notificar(`Peça ${peca.id} encaixada junto à vizinha (folga da lâmina ${serra} mm).`, 'info');
       }
     });
   }
@@ -1405,7 +1647,8 @@
     atualizarBadgeResumo(cfgBase);
     renderizarListaArquivos();
 
-    if (loteArquivos.length === 0) {
+    const loteCompleto = obterLoteConsolidadoCompleto();
+    if (loteCompleto.length === 0) {
       ultimoPlanoCalculado = null;
       pecaSelecionada = null;
       pilhaDesfazer = [];
@@ -1426,7 +1669,7 @@
     const todasValidas = [];
     const todasInvalidas = [];
 
-    loteArquivos.forEach((arq) => {
+    loteCompleto.forEach((arq) => {
       todasInvalidas.push(...(arq.pecasInvalidas || []));
       (arq.pecasValidas || []).forEach((p) => {
         const materialFinal = obterMaterialConsolidadoAtivo(p.material);
@@ -1448,9 +1691,9 @@
     const tituloInput = document.getElementById('tituloProjetoCorte')?.value.trim();
     const sufixoMult = multiplicador > 1 ? ` (${multiplicador}x)` : '';
     const tituloPadrao =
-      loteArquivos.length === 1
-        ? `${loteArquivos[0].nome.replace(/\.[^.]+$/, '')}${sufixoMult}`
-        : `Lote (${loteArquivos.length} arquivos)${sufixoMult}`;
+      loteCompleto.length === 1
+        ? `${loteCompleto[0].nome.replace(/\.[^.]+$/, '')}${sufixoMult}`
+        : `Lote (${loteCompleto.length} fontes)${sufixoMult}`;
     const titulo = tituloInput || tituloPadrao;
 
     const resultadoBase = window.CorteEngine.gerarPlanoCorte({
@@ -1495,7 +1738,7 @@
       sentidoChapa,
       sentidoVeio: modoVeio,
       multiplicadorConjunto: multiplicador,
-      arquivosConsolidados: loteArquivos.map((a) => a.nome)
+      arquivosConsolidados: loteCompleto.map((a) => a.nome)
     };
 
     ultimoPlanoCalculado = plano;
@@ -1509,8 +1752,8 @@
 
     if (exibirToast && temChapas) {
       notificar(
-        loteArquivos.length > 1
-          ? `${loteArquivos.length} arquivos consolidados em ${plano.totalChapas} chapa(s).`
+        loteCompleto.length > 1
+          ? `${loteCompleto.length} fontes consolidadas em ${plano.totalChapas} chapa(s).`
           : 'Plano de corte calculado com sucesso.',
         'success'
       );
@@ -1596,15 +1839,18 @@
 
   function limparArquivos() {
     loteArquivos = [];
+    itensCorteLivre = [];
+    salvarCorteLivreLocal();
     pecaSelecionada = null;
     pilhaDesfazer = [];
     mapaMetaPecas = new Map();
     mapaCoresChave = new Map();
     const inputArquivo = document.getElementById('inputArquivoPecas');
     if (inputArquivo) inputArquivo.value = '';
+    limparCamposCorteLivre(true);
     renderizarListaArquivos();
     consolidarERecalcular(false);
-    notificar('Arquivos removidos do lote.', 'info');
+    notificar('Arquivos e peças do Corte Livre removidos.', 'info');
   }
 
   function imprimirEtiquetas() {
@@ -1669,6 +1915,7 @@
     pilhaDesfazer = [];
     indiceAlternativaAtual = 0;
     loteArquivos = [];
+    itensCorteLivre = lerCorteLivreLocal();
     mapaMetaPecas = new Map();
     mapaCoresChave = new Map();
 
@@ -1686,6 +1933,49 @@
     const listaBox = document.getElementById('listaArquivosCarregados');
     const paginadorBox = document.getElementById('paginadorAlternativasContainer');
     const previewBox = document.getElementById('previewChapasContainer');
+
+    const tabBtnArq = document.getElementById('tabBtnImportarArquivos');
+    const tabBtnLivre = document.getElementById('tabBtnCorteLivre');
+    const btnOkLivre = document.getElementById('btnOkAdicionarCorteLivre');
+    const btnLimparCamposLivre = document.getElementById('btnLimparCamposCorteLivre');
+    const listaLivreBox = document.getElementById('listaPecasCorteLivre');
+
+    if (tabBtnArq) {
+      tabBtnArq.addEventListener('click', () => alternarAbaOrigem('arquivos'));
+    }
+    if (tabBtnLivre) {
+      tabBtnLivre.addEventListener('click', () => alternarAbaOrigem('corte-livre'));
+    }
+
+    ['livreIdPeca', 'livreLarguraMm', 'livreComprimentoMm', 'livreRespeitarVeio'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', atualizarMiniaturaCorteLivre);
+        el.addEventListener('change', atualizarMiniaturaCorteLivre);
+      }
+    });
+
+    if (btnOkLivre) {
+      btnOkLivre.addEventListener('click', adicionarPecaCorteLivre);
+    }
+
+    if (btnLimparCamposLivre) {
+      btnLimparCamposLivre.addEventListener('click', () => limparCamposCorteLivre(false));
+    }
+
+    if (listaLivreBox) {
+      listaLivreBox.addEventListener('click', async (e) => {
+        const btnRem = e.target.closest('button[data-remove-livre]');
+        if (!btnRem) return;
+        const idx = Number(btnRem.getAttribute('data-remove-livre'));
+        if (Number.isInteger(idx) && idx >= 0 && idx < itensCorteLivre.length) {
+          itensCorteLivre.splice(idx, 1);
+          salvarCorteLivreLocal();
+          renderizarListaCorteLivre();
+          await consolidarERecalcular(false);
+        }
+      });
+    }
 
     if (previewBox && !document.getElementById('painelEdicaoPecaContainer')) {
       const divEdicao = document.createElement('div');
@@ -1736,7 +2026,14 @@
     }
 
     if (listaBox) {
-      listaBox.addEventListener('click', (e) => {
+      listaBox.addEventListener('click', async (e) => {
+        if (e.target.closest('button[data-limpar-livre-chip]')) {
+          itensCorteLivre = [];
+          salvarCorteLivreLocal();
+          renderizarListaCorteLivre();
+          await consolidarERecalcular(false);
+          return;
+        }
         const btnRemove = e.target.closest('button[data-remove-arq]');
         if (!btnRemove) return;
         const idx = Number(btnRemove.getAttribute('data-remove-arq'));
@@ -1744,7 +2041,7 @@
           loteArquivos.splice(idx, 1);
           reconstruirMapaCores();
           renderizarListaArquivos();
-          consolidarERecalcular(false);
+          await consolidarERecalcular(false);
         }
       });
     }
@@ -1804,12 +2101,19 @@
       });
     }
 
+    alternarAbaOrigem('arquivos');
+    atualizarMiniaturaCorteLivre();
+    renderizarListaCorteLivre();
+
     carregarMateriaisDisponiveis();
-    obterConfiguracaoBase().then((cfgBase) => {
+    obterConfiguracaoBase().then(async (cfgBase) => {
       if (inputEsp && (!inputEsp.value || Number(inputEsp.value) <= 0)) {
         inputEsp.value = cfgBase.espessuraPadraoMm || 15;
       }
       atualizarBadgeResumo(cfgBase);
+      if (itensCorteLivre.length > 0) {
+        await consolidarERecalcular(false);
+      }
     });
   }
 

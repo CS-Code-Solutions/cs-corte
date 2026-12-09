@@ -45,6 +45,7 @@
   function montarSequenciaCortes(chapa, serra, refilo) {
     const passos = [];
     const pecas = Array.isArray(chapa.pecas) ? chapa.pecas : [];
+    chapa.retalhos = [];
     if (pecas.length === 0) return passos;
 
     passos.push(
@@ -56,13 +57,13 @@
       const chaveY = Number(p.y).toFixed(1);
       if (!faixasMap.has(chaveY)) {
         faixasMap.set(chaveY, {
-          y: p.y,
-          altura: p.comprimento,
+          y: Number(p.y),
+          altura: Number(p.comprimento),
           pecas: []
         });
       }
       const faixa = faixasMap.get(chaveY);
-      faixa.altura = Math.max(faixa.altura, p.comprimento);
+      faixa.altura = Math.max(faixa.altura, Number(p.comprimento));
       faixa.pecas.push(p);
     });
 
@@ -120,15 +121,16 @@
 
       const ultimaPecaFaixa = ordenadasX[ordenadasX.length - 1];
       const sobraX = chapa.largura - refilo - (ultimaPecaFaixa.x + ultimaPecaFaixa.largura);
-      if (sobraX >= 120) {
-        const retalho = {
-          id: `RET-F${fIdx + 1}`,
-          x: ultimaPecaFaixa.x + ultimaPecaFaixa.largura + serra,
-          y: faixa.y,
-          largura: Math.max(0, sobraX - serra),
-          comprimento: faixa.altura
-        };
-        if (retalho.largura >= 120) {
+      if (sobraX >= 80) {
+        const largRet = Math.max(0, sobraX - serra);
+        if (largRet >= 80) {
+          const retalho = {
+            id: `RET-F${fIdx + 1}`,
+            x: ultimaPecaFaixa.x + ultimaPecaFaixa.largura + serra,
+            y: faixa.y,
+            largura: largRet,
+            comprimento: faixa.altura
+          };
           chapa.retalhos.push(retalho);
           passos.push(
             `Sobra lateral limpa (${retalho.id}): ${retalho.largura.toFixed(0)} × ${retalho.comprimento.toFixed(0)} mm na faixa ${fIdx + 1}.`
@@ -140,15 +142,16 @@
     const ultimaFaixa = faixas[faixas.length - 1];
     const sobraY = chapa.comprimento - refilo - (ultimaFaixa.y + ultimaFaixa.altura);
     const largUtil = Math.max(0, chapa.largura - refilo * 2);
-    if (sobraY >= 150 && largUtil >= 150) {
-      const retalhoBase = {
-        id: 'RET-BASE',
-        x: refilo,
-        y: ultimaFaixa.y + ultimaFaixa.altura + serra,
-        largura: largUtil,
-        comprimento: Math.max(0, sobraY - serra)
-      };
-      if (retalhoBase.comprimento >= 150) {
+    if (sobraY >= 80 && largUtil >= 80) {
+      const compRet = Math.max(0, sobraY - serra);
+      if (compRet >= 80) {
+        const retalhoBase = {
+          id: 'RET-BASE',
+          x: refilo,
+          y: ultimaFaixa.y + ultimaFaixa.altura + serra,
+          largura: largUtil,
+          comprimento: compRet
+        };
         chapa.retalhos.push(retalhoBase);
         passos.push(
           `Sobra final da chapa (${retalhoBase.id}): ${retalhoBase.largura.toFixed(0)} × ${retalhoBase.comprimento.toFixed(0)} mm.`
@@ -157,6 +160,17 @@
     }
 
     return passos;
+  }
+
+  function recalcularChapaManual(chapa, serra = 3.5, refilo = 10) {
+    if (!chapa) return;
+    chapa.sequenciaCortes = montarSequenciaCortes(chapa, serra, refilo);
+    const areaTotalChapa = Math.max(1, Number(chapa.largura || 1) * Number(chapa.comprimento || 1));
+    const areaPecas = (chapa.pecas || []).reduce(
+      (acc, p) => acc + Number(p.largura || 0) * Number(p.comprimento || 0),
+      0
+    );
+    chapa.aproveitamento = Math.min(100, Math.max(0, (areaPecas / areaTotalChapa) * 100));
   }
 
   function obterOrientacoesPermitidas(item, sentidoChapa, largUtil, compUtil) {
@@ -372,16 +386,12 @@
         }
       });
 
-      const areaTotalChapa = comprimentoPlano * larguraPlano;
       chapas.forEach((chapa) => {
-        chapa.sequenciaCortes = montarSequenciaCortes(chapa, serra, refilo);
+        recalcularChapaManual(chapa, serra, refilo);
         chapa.retalhos.forEach((r) => {
           const areaR = r.largura * r.comprimento;
           if (areaR > maiorRetalhoArea) maiorRetalhoArea = areaR;
         });
-        const areaPecas = chapa.pecas.reduce((acc, p) => acc + p.largura * p.comprimento, 0);
-        chapa.aproveitamento =
-          areaTotalChapa > 0 ? Math.min(100, (areaPecas / areaTotalChapa) * 100) : 0;
         somaAproveitamento += chapa.aproveitamento;
         totalChapas += 1;
       });
@@ -498,5 +508,5 @@
     };
   }
 
-  window.CorteEngine = { gerarPlanoCorte };
+  window.CorteEngine = { gerarPlanoCorte, recalcularChapaManual };
 })();

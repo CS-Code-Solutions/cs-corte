@@ -982,7 +982,7 @@
     const vw = window.innerWidth || 1024;
     const vh = window.innerHeight || 768;
     const w = painel.offsetWidth || 272;
-    const h = painel.offsetHeight || 430;
+    const h = painel.offsetHeight || 390;
 
     if (posicaoFlutuante.left === null || posicaoFlutuante.top === null) {
       posicaoFlutuante.left = Math.max(12, vw - w - 20);
@@ -1022,16 +1022,6 @@
         ${gerarMiniaturaPecaSVG(peca)}
 
         <div class="floating-piece-grid">
-          <div class="field-group">
-            <label for="editPecaX">X (mm)</label>
-            <input type="number" id="editPecaX" step="1" value="${Math.round(Number(peca.x || 0))}" />
-          </div>
-
-          <div class="field-group">
-            <label for="editPecaY">Y (mm)</label>
-            <input type="number" id="editPecaY" step="1" value="${Math.round(Number(peca.y || 0))}" />
-          </div>
-
           <div class="field-group">
             <label for="editPecaLarg">Largura (mm)</label>
             <input type="number" id="editPecaLarg" step="1" min="10" value="${Math.round(Number(peca.largura || 100))}" />
@@ -1106,12 +1096,12 @@
     if (!sel) return;
     const { chapa, peca } = sel;
 
-    const novoX = Math.round(Number(document.getElementById('editPecaX')?.value ?? peca.x));
-    const novoY = Math.round(Number(document.getElementById('editPecaY')?.value ?? peca.y));
+    const atualX = Math.round(Number(peca.x || 0));
+    const atualY = Math.round(Number(peca.y || 0));
     const novaLarg = Math.round(Number(document.getElementById('editPecaLarg')?.value ?? peca.largura));
-    const novoComp = Math.round(Number(document.getElementById('editPecaComp')?.value ?? peca.comprimento));
+    const novaComp = Math.round(Number(document.getElementById('editPecaComp')?.value ?? peca.comprimento));
 
-    if (!Number.isFinite(novaLarg) || novaLarg < 10 || !Number.isFinite(novoComp) || novoComp < 10) {
+    if (!Number.isFinite(novaLarg) || novaLarg < 10 || !Number.isFinite(novaComp) || novaComp < 10) {
       notificar('Informe largura e comprimento inteiros válidos (mínimo 10 mm).', 'warning');
       return;
     }
@@ -1119,10 +1109,10 @@
     const serra = obterSerraPlano();
     const encaixe = resolverEncaixeSeccionadora(
       chapa,
-      Number.isFinite(novoX) ? novoX : 0,
-      Number.isFinite(novoY) ? novoY : 0,
+      atualX,
+      atualY,
       novaLarg,
-      novoComp,
+      novaComp,
       pecaSelecionada.pecaIdx,
       serra
     );
@@ -1135,7 +1125,7 @@
     salvarSnapshotDesfazer();
 
     peca.largura = novaLarg;
-    peca.comprimento = novoComp;
+    peca.comprimento = novaComp;
     peca.x = Math.round(encaixe.x);
     peca.y = Math.round(encaixe.y);
 
@@ -1558,11 +1548,6 @@
         obterSerraPlano()
       );
       atualizarEstiloSelecaoVisual(container, !preEncaixe.valido);
-
-      const inpX = document.getElementById('editPecaX');
-      const inpY = document.getElementById('editPecaY');
-      if (inpX && document.activeElement !== inpX) inpX.value = String(peca.x);
-      if (inpY && document.activeElement !== inpY) inpY.value = String(peca.y);
     });
 
     window.addEventListener('pointerup', () => {

@@ -21,11 +21,10 @@
   let mapaCoresChave = new Map();
   let timerRecalculo = null;
 
-  // Seleção, arraste, cópia e histórico (Ctrl+Z)
   let pecaSelecionada = null; // { grupoIdx, chapaIdx, pecaIdx }
-  let pecaCopiada = null; // clone da peça copiada via Ctrl+C
-  let pilhaDesfazer = []; // snapshots de grupos antes de alterações
-  let arrasteAtivo = null; // estado do arraste sem re-renderizar no pointerdown
+  let pecaCopiada = null;
+  let pilhaDesfazer = [];
+  let arrasteAtivo = null;
 
   function notificar(msg, tipo = 'info') {
     if (window.CorteUtils && typeof window.CorteUtils.mostrarToast === 'function') {
@@ -420,6 +419,109 @@
     notificar('Ação desfeita (Ctrl+Z).', 'info');
   }
 
+  function obterSerraPlano() {
+    const s = Number(ultimoPlanoCalculado?.configuracao?.serraKerfMm ?? ultimoPlanoCalculado?.configuracao?.espessuraSerra ?? 3.5);
+    return Number.isFinite(s) && s >= 0 ? s : 3.5;
+  }
+
+  function temSobreposicao(chapa, candX, candY, larg, comp, ignorarIdx, serra) {
+    const margin = Math.max(0, serra);
+    const maxW = Number(chapa.largura || 1850);
+    const maxH = Number(chapa.comprimento || 2750);
+
+    if (candX < 0 || candY < 0 || candX + larg > maxW || candY + comp > maxH) {
+      return true;
+    }
+
+    const pecas = chapa.pecas || [];
+    for (let i = 0; i < pecas.length; i++) {
+      if (i === ignorarIdx) continue;
+      const outra = pecas[i];
+      const ox = Number(outra.x || 0);
+      const oy = Number(outra.y || 0);
+      const ow = Number(outra.largura || 0);
+      const oh = Number(outra.comprimento || 0);
+
+      const sobrepoeX = candX < ox + ow + margin && candX + larg + margin > ox;
+      const sobrepoeY = candY < oy + oh + margin && candY + comp + margin > oy;
+
+      if (sobrepoeX && sobrepoeY) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function resolverPosicaoSemSobreposicao(chapa, desejadoX, desejadoY, larg, comp, ignorarIdx, serra) {
+    const maxX = Math.max(0, Number(chapa.largura || 1850) - larg);
+    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - comp);
+
+    const baseX = Math.round(Math.max(0, Math.min(maxX, desejadoX)));
+    const baseY = Math.round(Math.max(0, Math.min(maxY, desejadoY)));
+
+    if (!temSobreposicao(chapa, baseX, baseY, larg, comp, ignorarIdx, serra)) {
+      return { x: baseX, y: baseY, ajustada: false };
+    }
+
+    // Coleta pontos candidatos alinhados a bordas de peças e da chapa com folga de serra
+    const gap = Math.max(1, serra);
+    const candXs = new Set([0, baseX, maxX]);
+    const candYs = new Set([0, baseY, maxY]);
+
+    (chapa.pecas || []).forEach((outra, i) => {
+      if (i === ignorarIdx) return;
+      const ox = Number(outra.x || 0);
+      const oy = Number(outra.y || 0);
+      const ow = Number(outra.largura || 0);
+      const oh = Number(outra.comprimento || 0);
+
+      candXs.add(Math.max(0, Math.min(maxX, Math.round(ox + ow + gap))));
+      candXs.add(Math.max(0, Math.min(maxX, Math.round(ox - larg - gap))));
+      candYs.add(Math.max(0, Math.min(maxY, Math.round(oy + oh + gap))));
+      candYs.add(Math.max(0, Math.min(maxY, Math.round(oy - comp - gap))));
+    });
+
+    let melhorPos = null;
+    let menorDist = Infinity;
+
+    for (const cx of candXs) {
+      for (const cy of candYs) {
+        if (!temSobreposicao(chapa, cx, cy, larg, comp, ignorarIdx, serra)) {
+          const dist = Math.hypot(cx - baseX, cy - baseY);
+          if (dist < menorDist) {
+            menorDist = dist;
+            melhorPos = { x: cx, y: cy };
+          }
+        }
+      }
+    }
+
+    if (melhorPos) {
+      return { x: melhorPos.x, y: melhorPos.y, ajustada: true };
+    }
+
+    // Varredura em grade de 20 mm como fallback
+    const passo = 20;
+    for (let y = 0; y <= maxY; y += passo) {
+      for (let x = 0; x <= maxX; x += passo) {
+        if (!temSobreposicao(chapa, x, y, larg, comp, ignorarIdx, serra)) {
+          const dist = Math.hypot(x - baseX, y - baseY);
+          if (!melhorPos || dist < menorDist) {
+            menorDist = dist;
+            melhorPos = { x, y };
+          }
+        }
+      }
+    }
+
+    if (melhorPos) {
+      return { x: melhorPos.x, y: melhorPos.y, ajustada: true };
+    }
+
+    return { x: baseX, y: baseY, ajustada: false, semEspacoLivre: true };
+  }
+
   function recalcularMetricasChapa(chapa) {
     if (!chapa) return;
     const areaChapa = Math.max(1, Number(chapa.largura || 1) * Number(chapa.comprimento || 1));
@@ -488,16 +590,19 @@
     salvarSnapshotDesfazer();
 
     const novaPeca = JSON.parse(JSON.stringify(pecaCopiada));
-    const maxX = Math.max(0, Number(chapa.largura || 1850) - Number(novaPeca.largura || 0));
-    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - Number(novaPeca.comprimento || 0));
+    const serra = obterSerraPlano();
+    const posLivre = resolverPosicaoSemSobreposicao(
+      chapa,
+      Number(novaPeca.x || 0) + 25,
+      Number(novaPeca.y || 0) + 25,
+      Number(novaPeca.largura || 100),
+      Number(novaPeca.comprimento || 100),
+      -1,
+      serra
+    );
 
-    let nx = Math.round(Number(novaPeca.x || 0) + 25);
-    let ny = Math.round(Number(novaPeca.y || 0) + 25);
-    if (nx > maxX) nx = 10;
-    if (ny > maxY) ny = 10;
-
-    novaPeca.x = Math.max(0, Math.min(maxX, nx));
-    novaPeca.y = Math.max(0, Math.min(maxY, ny));
+    novaPeca.x = posLivre.x;
+    novaPeca.y = posLivre.y;
     novaPeca.rotulo = '';
 
     chapa.pecas.push(novaPeca);
@@ -506,7 +611,7 @@
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
-    notificar(`Peça "${novaPeca.id}" colada na Chapa ${cIdx + 1}.`, 'success');
+    notificar(`Peça "${novaPeca.id}" colada sem sobreposição na Chapa ${cIdx + 1}.`, 'success');
   }
 
   function excluirPecaSelecionada() {
@@ -552,17 +657,33 @@
 
     salvarSnapshotDesfazer();
 
+    const serra = obterSerraPlano();
+    const posLivre = resolverPosicaoSemSobreposicao(
+      chapa,
+      Number(peca.x || 0),
+      Number(peca.y || 0),
+      compAntigo,
+      largAntiga,
+      pecaSelecionada.pecaIdx,
+      serra
+    );
+
     peca.largura = compAntigo;
     peca.comprimento = largAntiga;
     peca.rotacionada = !peca.rotacionada;
-    peca.x = Math.max(0, Math.min(Number(chapa.largura || 0) - peca.largura, Number(peca.x || 0)));
-    peca.y = Math.max(0, Math.min(Number(chapa.comprimento || 0) - peca.comprimento, Number(peca.y || 0)));
+    peca.x = posLivre.x;
+    peca.y = posLivre.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
     if (!silencioso) {
-      notificar(`Peça ${peca.id} girada 90°.`, 'info');
+      notificar(
+        posLivre.ajustada
+          ? `Peça ${peca.id} girada 90° e ajustada para não sobrepor.`
+          : `Peça ${peca.id} girada 90°.`,
+        'info'
+      );
     }
     return true;
   }
@@ -574,11 +695,19 @@
 
     salvarSnapshotDesfazer();
 
-    const maxX = Math.max(0, Number(chapa.largura || 1850) - Number(peca.largura || 0));
-    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - Number(peca.comprimento || 0));
+    const serra = obterSerraPlano();
+    const posLivre = resolverPosicaoSemSobreposicao(
+      chapa,
+      Number(peca.x || 0) + dx,
+      Number(peca.y || 0) + dy,
+      Number(peca.largura || 0),
+      Number(peca.comprimento || 0),
+      pecaSelecionada.pecaIdx,
+      serra
+    );
 
-    peca.x = Math.round(Math.max(0, Math.min(maxX, Number(peca.x || 0) + dx)));
-    peca.y = Math.round(Math.max(0, Math.min(maxY, Number(peca.y || 0) + dy)));
+    peca.x = posLivre.x;
+    peca.y = posLivre.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
@@ -603,7 +732,7 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.5rem;">
           <div>
             <strong>Peça selecionada:</strong> ${escapar(peca.id)}
-            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm) • Atalhos: [R] Girar • [Del] Excluir • [Ctrl+C/V] • [Ctrl+Z]</span>
+            <span class="text-muted"> — Chapa ${pecaSelecionada.chapaIdx + 1} (${chapa.largura} × ${chapa.comprimento} mm) • Ajuste automático anti-colisão ao soltar • [R] Girar • [Del] Excluir • [Ctrl+C/V] • [Ctrl+Z]</span>
           </div>
           <button type="button" class="btn-secondary btn-sm" id="btnFecharSelecaoPeca">Desmarcar</button>
         </div>
@@ -656,19 +785,32 @@
 
     salvarSnapshotDesfazer();
 
-    const maxX = Math.max(0, Number(chapa.largura || 1850) - novaLarg);
-    const maxY = Math.max(0, Number(chapa.comprimento || 2750) - novaComp);
+    const serra = obterSerraPlano();
+    const posLivre = resolverPosicaoSemSobreposicao(
+      chapa,
+      Number.isFinite(novoX) ? novoX : 0,
+      Number.isFinite(novoY) ? novoY : 0,
+      novaLarg,
+      novaComp,
+      pecaSelecionada.pecaIdx,
+      serra
+    );
 
     peca.largura = novaLarg;
     peca.comprimento = novoComp;
-    peca.x = Math.max(0, Math.min(maxX, Number.isFinite(novoX) ? novoX : 0));
-    peca.y = Math.max(0, Math.min(maxY, Number.isFinite(novoY) ? novoY : 0));
+    peca.x = posLivre.x;
+    peca.y = posLivre.y;
 
     recalcularMetricasPlano(ultimoPlanoCalculado);
     renderizarResumo(ultimoPlanoCalculado);
     renderizarChapas(ultimoPlanoCalculado);
     renderizarPainelEdicaoPeca();
-    notificar(`Peça ${peca.id} atualizada na chapa.`, 'success');
+    notificar(
+      posLivre.ajustada
+        ? `Peça ${peca.id} atualizada e ajustada para evitar sobreposição.`
+        : `Peça ${peca.id} atualizada na chapa.`,
+      'success'
+    );
   }
 
   function converterClienteParaSvg(svgEl, clientX, clientY) {
@@ -777,7 +919,7 @@
     `;
   }
 
-  function atualizarEstiloSelecaoVisual(container) {
+  function atualizarEstiloSelecaoVisual(container, emColisao = false) {
     if (!container) return;
     container.querySelectorAll('.peca-svg-grupo').forEach((grupoEl) => {
       const gIdx = Number(grupoEl.getAttribute('data-grupo-idx'));
@@ -793,8 +935,13 @@
 
       const rect = grupoEl.querySelector('rect');
       if (rect) {
-        rect.setAttribute('stroke', estaSel ? '#0f172a' : cor.stroke);
-        rect.setAttribute('stroke-width', estaSel ? '9' : '4');
+        if (estaSel && emColisao) {
+          rect.setAttribute('stroke', '#dc2626');
+          rect.setAttribute('stroke-width', '10');
+        } else {
+          rect.setAttribute('stroke', estaSel ? '#0f172a' : cor.stroke);
+          rect.setAttribute('stroke-width', estaSel ? '9' : '4');
+        }
       }
     });
   }
@@ -972,8 +1119,7 @@
         moveu: false
       };
 
-      // Atualiza borda de seleção sem destruir o DOM durante o clique/arraste
-      atualizarEstiloSelecaoVisual(container);
+      atualizarEstiloSelecaoVisual(container, false);
       renderizarPainelEdicaoPeca();
     });
 
@@ -999,8 +1145,11 @@
       const maxX = Math.max(0, Number(chapa.largura || 1850) - Number(peca.largura || 0));
       const maxY = Math.max(0, Number(chapa.comprimento || 2750) - Number(peca.comprimento || 0));
 
-      peca.x = Math.round(Math.max(0, Math.min(maxX, origX + dx)));
-      peca.y = Math.round(Math.max(0, Math.min(maxY, origY + dy)));
+      const candX = Math.round(Math.max(0, Math.min(maxX, origX + dx)));
+      const candY = Math.round(Math.max(0, Math.min(maxY, origY + dy)));
+
+      peca.x = candX;
+      peca.y = candY;
 
       const rectEl = grupoEl?.querySelector('rect');
       const textEl = grupoEl?.querySelector('text');
@@ -1013,6 +1162,17 @@
         textEl.setAttribute('y', String(peca.y + peca.comprimento / 2));
       }
 
+      const colidindo = temSobreposicao(
+        chapa,
+        candX,
+        candY,
+        Number(peca.largura || 0),
+        Number(peca.comprimento || 0),
+        pecaIdx,
+        obterSerraPlano()
+      );
+      atualizarEstiloSelecaoVisual(container, colidindo);
+
       const inpX = document.getElementById('editPecaX');
       const inpY = document.getElementById('editPecaY');
       if (inpX && document.activeElement !== inpX) inpX.value = String(peca.x);
@@ -1021,13 +1181,35 @@
 
     window.addEventListener('pointerup', () => {
       if (!arrasteAtivo) return;
-      const moveu = arrasteAtivo.moveu;
+      const { grupoIdx, chapaIdx, pecaIdx, moveu } = arrasteAtivo;
       arrasteAtivo = null;
 
-      if (moveu && ultimoPlanoCalculado) {
-        recalcularMetricasPlano(ultimoPlanoCalculado);
-        renderizarResumo(ultimoPlanoCalculado);
-        renderizarChapas(ultimoPlanoCalculado);
+      if (!moveu || !ultimoPlanoCalculado) return;
+
+      const chapa = ultimoPlanoCalculado?.grupos?.[grupoIdx]?.chapas?.[chapaIdx];
+      const peca = chapa?.pecas?.[pecaIdx];
+      if (!chapa || !peca) return;
+
+      const serra = obterSerraPlano();
+      const posLivre = resolverPosicaoSemSobreposicao(
+        chapa,
+        Number(peca.x || 0),
+        Number(peca.y || 0),
+        Number(peca.largura || 0),
+        Number(peca.comprimento || 0),
+        pecaIdx,
+        serra
+      );
+
+      peca.x = posLivre.x;
+      peca.y = posLivre.y;
+
+      recalcularMetricasPlano(ultimoPlanoCalculado);
+      renderizarResumo(ultimoPlanoCalculado);
+      renderizarChapas(ultimoPlanoCalculado);
+
+      if (posLivre.ajustada) {
+        notificar(`Peça ${peca.id} ajustada para espaço livre sem sobrepor.`, 'info');
       }
     });
   }

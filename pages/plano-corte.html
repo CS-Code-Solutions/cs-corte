@@ -1,8 +1,8 @@
 <section class="page-section">
   <div class="section-header">
     <div>
-      <h1>Plano de Corte — Serra Circular</h1>
-      <p class="text-muted">Consolide arquivos (.CSV, .XLS, .XLSX) com a mesma chapa, compare alternativas de retalhos e siga a sequência de cortes.</p>
+      <h1>Plano de Corte — Seccionadora</h1>
+      <p class="text-muted">Consolide arquivos (.CSV, .XLS, .XLSX) ou adicione peças avulsas no Corte Livre, compare alternativas e siga os cortes guilhotina.</p>
     </div>
     <div class="header-actions">
       <span class="badge-info" id="badgeResumoConfig">Chapa: 15 mm | Serra: 3,5 mm | Padrão</span>
@@ -10,6 +10,15 @@
   </div>
 
   <div class="card-panel">
+    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem;border-bottom:1px solid #e2e8f0;padding-bottom:0.75rem;">
+      <button type="button" class="btn-primary btn-sm" id="tabBtnImportarArquivos" data-aba-origem="arquivos">
+        Importar Planilhas (.CSV / .XLS)
+      </button>
+      <button type="button" class="btn-secondary btn-sm" id="tabBtnCorteLivre" data-aba-origem="corte-livre">
+        Corte Livre (Peça Avulsa)
+      </button>
+    </div>
+
     <div class="grid-form-4">
       <div class="field-group">
         <label for="tituloProjetoCorte">Nome do Projeto / Lote Consolidado</label>
@@ -64,7 +73,7 @@
         />
       </div>
 
-      <div class="field-group">
+      <div class="field-group" id="painelAbaArquivosWrap" style="grid-column:span 2;">
         <label for="inputArquivoPecas">Adicionar Arquivos de Peças (.CSV, .XLS, .XLSX)</label>
         <input
           type="file"
@@ -72,6 +81,61 @@
           multiple
           accept=".csv,.xls,.xlsx,.txt,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain"
         />
+      </div>
+    </div>
+
+    <div id="painelAbaCorteLivreWrap" class="hidden" style="margin-top:0.85rem;padding:0.9rem;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
+      <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:stretch;">
+        <div style="flex:1 1 320px;display:flex;flex-direction:column;gap:0.75rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+            <strong style="font-size:0.92rem;color:#0f172a;">Adicionar Peça Avulsa no Corte Livre</strong>
+            <span class="text-muted" style="font-size:0.78rem;">Pré-visualização antes do OK</span>
+          </div>
+
+          <div class="grid-form-4">
+            <div class="field-group">
+              <label for="livreIdPeca">ID / Nome da Peça</label>
+              <input type="text" id="livreIdPeca" placeholder="Ex.: PRAT-01" maxlength="40" />
+            </div>
+
+            <div class="field-group">
+              <label for="livreLarguraMm">Largura (mm)</label>
+              <input type="number" id="livreLarguraMm" min="10" step="1" placeholder="Ex.: 450" />
+            </div>
+
+            <div class="field-group">
+              <label for="livreComprimentoMm">Comprimento (mm)</label>
+              <input type="number" id="livreComprimentoMm" min="10" step="1" placeholder="Ex.: 800" />
+            </div>
+
+            <div class="field-group">
+              <label for="livreQuantidade">Quantidade</label>
+              <input type="number" id="livreQuantidade" min="1" step="1" value="1" />
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem;">
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;cursor:pointer;font-size:0.85rem;">
+              <input type="checkbox" id="livreRespeitarVeio" />
+              <span>Respeitar sentido do veio (não girar 90°)</span>
+            </label>
+
+            <div style="display:flex;gap:0.5rem;">
+              <button type="button" class="btn-secondary btn-sm" id="btnLimparCamposCorteLivre">Limpar Campos</button>
+              <button type="button" class="btn-primary btn-sm" id="btnOkAdicionarCorteLivre">OK — Enviar p/ Plano</button>
+            </div>
+          </div>
+
+          <div id="listaPecasCorteLivre" class="arquivos-chips-wrap"></div>
+        </div>
+
+        <div style="min-width:190px;max-width:220px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:0.75rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.4rem;">
+          <strong style="font-size:0.78rem;color:#334155;">Miniatura da Peça Única</strong>
+          <div id="miniaturaCorteLivreBox" style="width:100%;display:flex;justify-content:center;align-items:center;"></div>
+          <span id="legendaMiniaturaCorteLivre" class="text-muted" style="font-size:0.74rem;text-align:center;line-height:1.25;">
+            Digite largura e comprimento
+          </span>
+        </div>
       </div>
     </div>
 
@@ -87,7 +151,7 @@
       </button>
 
       <button type="button" class="btn-secondary" id="btnLimparArquivos">
-        <span>Limpar Arquivos</span>
+        <span>Limpar Tudo</span>
       </button>
 
       <button type="button" class="btn-secondary" id="btnImprimirEtiquetas" disabled>
@@ -126,7 +190,7 @@
 
   <div id="previewChapasContainer" class="chapas-preview-list">
     <div class="card-panel empty-state">
-      <p>Selecione um ou mais arquivos <strong>CSV/XLS</strong> com a mesma configuração de chapa para consolidar as peças nas mesmas chapas e minimizar retalhos.</p>
+      <p>Selecione um ou mais arquivos <strong>CSV/XLS</strong> ou use a aba <strong>Corte Livre</strong> para consolidar peças nas chapas sem degraus na seccionadora.</p>
     </div>
   </div>
 </section>

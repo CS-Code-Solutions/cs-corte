@@ -84,6 +84,10 @@
         `Faixa ${fIdx + 1}: corte longitudinal em Y = ${limiteY} mm (faixa limpa de ${faixa.altura.toFixed(1)} mm), liberando: ${idsFaixa}.`
       );
 
+      passos.push(
+        `Operador (Faixa ${fIdx + 1}): destaque/gire a faixa em 90° na mesa e encoste no batente para fatiar as cotas de largura.`
+      );
+
       const gruposIguais = [];
       ordenadasX.forEach((peca) => {
         const ultimo = gruposIguais[gruposIguais.length - 1];
@@ -107,14 +111,21 @@
       gruposIguais.forEach((grp) => {
         const rotulos = grp.itens.map((i) => i.rotulo).join(', ');
         const corteX = (grp.itens[grp.itens.length - 1].x + grp.largura).toFixed(1);
+        const temVeioTravado = grp.itens.some((i) => i.respeitarVeio);
+        const notaGiro = temVeioTravado
+          ? ' [VEIO TRAVADO — manter sentido do veio]'
+          : grp.rotacionada
+          ? ' [PEÇA GIRADA 90°]'
+          : '';
+
         if (grp.itens.length > 1) {
           passos.push(
-            `Bloco de ${grp.itens.length} cortes transversais iguais (${grp.largura} × ${grp.comprimento} mm) até X = ${corteX} mm [${rotulos}].`
+            `Bloco de ${grp.itens.length} cortes transversais iguais (${grp.largura} × ${grp.comprimento} mm) até X = ${corteX} mm [${rotulos}]${notaGiro}.`
           );
         } else {
           const unico = grp.itens[0];
           passos.push(
-            `Corte transversal em X = ${corteX} mm (${grp.largura} × ${grp.comprimento} mm) para [${unico.rotulo} — ${unico.id}].`
+            `Corte transversal em X = ${corteX} mm (${grp.largura} × ${grp.comprimento} mm) para [${unico.rotulo} — ${unico.id}]${notaGiro}.`
           );
         }
       });

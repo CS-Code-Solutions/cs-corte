@@ -10,7 +10,7 @@
   </div>
 
   <div class="card-panel">
-    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:1rem;border-bottom:1px solid #e2e8f0;padding-bottom:0.75rem;">
+    <div class="corte-origem-tabs">
       <button type="button" class="btn-primary btn-sm" id="tabBtnImportarArquivos" data-aba-origem="arquivos">
         Importar Planilhas (.CSV / .XLS)
       </button>
@@ -19,7 +19,7 @@
       </button>
     </div>
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.85rem;">
+    <div class="corte-config-grid">
       <div class="field-group">
         <label for="tituloProjetoCorte">Nome do Projeto / Lote Consolidado</label>
         <input type="text" id="tituloProjetoCorte" placeholder="Ex.: Lote Manhã — Branco 15mm" maxlength="80" />
@@ -74,7 +74,7 @@
       </div>
     </div>
 
-    <div id="painelAbaArquivosWrap" style="margin-top:0.9rem;padding-top:0.85rem;border-top:1px solid #f1f5f9;">
+    <div id="painelAbaArquivosWrap" class="corte-aba-box">
       <div class="field-group" style="max-width:520px;">
         <label for="inputArquivoPecas">Adicionar Arquivos de Peças (.CSV, .XLS, .XLSX)</label>
         <input
@@ -86,15 +86,15 @@
       </div>
     </div>
 
-    <div id="painelAbaCorteLivreWrap" class="hidden" style="margin-top:0.9rem;padding:0.9rem;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
-      <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:stretch;">
-        <div style="flex:1 1 320px;display:flex;flex-direction:column;gap:0.75rem;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
-            <strong style="font-size:0.92rem;color:#0f172a;">Adicionar Peça Avulsa no Corte Livre</strong>
-            <span class="text-muted" style="font-size:0.78rem;">Pré-visualização antes do OK</span>
+    <div id="painelAbaCorteLivreWrap" class="corte-livre-panel hidden">
+      <div class="corte-livre-layout">
+        <div class="corte-livre-form">
+          <div class="corte-livre-header">
+            <strong>Adicionar Peça Avulsa no Corte Livre</strong>
+            <span class="text-muted">Pré-visualização antes do OK</span>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.75rem;">
+          <div class="corte-livre-inputs">
             <div class="field-group">
               <label for="livreIdPeca">ID / Nome da Peça</label>
               <input type="text" id="livreIdPeca" placeholder="Ex.: PRAT-01" maxlength="40" />
@@ -116,13 +116,13 @@
             </div>
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem;">
-            <label style="display:inline-flex;align-items:center;gap:0.45rem;cursor:pointer;font-size:0.85rem;">
+          <div class="corte-livre-footer">
+            <label class="corte-livre-check">
               <input type="checkbox" id="livreRespeitarVeio" />
               <span>Respeitar sentido do veio (não girar 90°)</span>
             </label>
 
-            <div style="display:flex;gap:0.5rem;">
+            <div class="corte-livre-btns">
               <button type="button" class="btn-secondary btn-sm" id="btnLimparCamposCorteLivre">Limpar Campos</button>
               <button type="button" class="btn-primary btn-sm" id="btnOkAdicionarCorteLivre">OK — Enviar p/ Plano</button>
             </div>
@@ -131,10 +131,10 @@
           <div id="listaPecasCorteLivre" class="arquivos-chips-wrap"></div>
         </div>
 
-        <div style="min-width:190px;max-width:220px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:0.75rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.4rem;">
-          <strong style="font-size:0.78rem;color:#334155;">Miniatura da Peça Única</strong>
-          <div id="miniaturaCorteLivreBox" style="width:100%;display:flex;justify-content:center;align-items:center;"></div>
-          <span id="legendaMiniaturaCorteLivre" class="text-muted" style="font-size:0.74rem;text-align:center;line-height:1.25;">
+        <div class="corte-livre-preview-card">
+          <strong>Miniatura da Peça Única</strong>
+          <div id="miniaturaCorteLivreBox" class="corte-livre-svg-slot"></div>
+          <span id="legendaMiniaturaCorteLivre" class="text-muted">
             Digite largura e comprimento
           </span>
         </div>
@@ -143,7 +143,7 @@
 
     <div id="listaArquivosCarregados" class="arquivos-lote-box hidden"></div>
 
-    <div class="form-footer-actions field-actions-bottom" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+    <div class="form-footer-actions field-actions-bottom">
       <button type="button" class="btn-primary" id="btnCalcularPlano">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 2l2.2 2.4 3.2-.6.6 3.2L20.4 9l-1.4 3 1.4 3-2.4 2-.6 3.2-3.2-.6L12 22l-2.2-2.4-3.2.6-.6-3.2L3.6 15l1.4-3-1.4-3 2.4-2 .6-3.2 3.2.6L12 2z" />

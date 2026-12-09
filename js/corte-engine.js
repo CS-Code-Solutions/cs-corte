@@ -1,11 +1,54 @@
 (function () {
+  function chaveTipoPeca(item) {
+    const idLimpo = String(item.id || 'PECA')
+      .replace(/#\d+$/g, '')
+      .replace(/[-_\s]*\d+$/g, '')
+      .trim()
+      .toUpperCase();
+    return `${idLimpo}__${item.largura}x${item.comprimento}__${item.respeitarVeio ? 'V1' : 'V0'}`;
+  }
+
+  function agruparPorTipoEMedida(itens, estrategia) {
+    const mapa = new Map();
+
+    itens.forEach((item) => {
+      const chave = chaveTipoPeca(item);
+      if (!mapa.has(chave)) {
+        mapa.set(chave, {
+          chave,
+          itens: [],
+          maiorLado: Math.max(item.largura, item.comprimento),
+          menorLado: Math.min(item.largura, item.comprimento),
+          areaUnit: item.largura * item.comprimento
+        });
+      }
+      mapa.get(chave).itens.push(item);
+    });
+
+    const blocos = Array.from(mapa.values()).sort((a, b) => {
+      if (estrategia === 'largura') {
+        return b.menorLado - a.menorLado || b.maiorLado - a.maiorLado || a.chave.localeCompare(b.chave);
+      }
+      if (estrategia === 'area') {
+        return b.areaUnit - a.areaUnit || b.maiorLado - a.maiorLado || a.chave.localeCompare(b.chave);
+      }
+      return b.maiorLado - a.maiorLado || b.areaUnit - a.areaUnit || a.chave.localeCompare(b.chave);
+    });
+
+    const ordenados = [];
+    blocos.forEach((bloco) => {
+      ordenados.push(...bloco.itens);
+    });
+    return ordenados;
+  }
+
   function montarSequenciaCortes(chapa, serra, refilo) {
     const passos = [];
     const pecas = Array.isArray(chapa.pecas) ? chapa.pecas : [];
     if (pecas.length === 0) return passos;
 
     passos.push(
-      `Posicione a chapa (${chapa.largura} × ${chapa.comprimento} mm, refilo ${refilo} mm). Toda medida é o tamanho final; a lâmina (${serra} mm) desconta do lado do descarte.`
+      `Posicione a chapa (${chapa.largura} × ${chapa.comprimento} mm, refilo ${refilo} mm) na seccionadora. Cortes guilhotina com serra de ${serra} mm.`
     );
 
     const faixasMap = new Map();
@@ -37,10 +80,9 @@
       const limiteY = (faixa.y + faixa.altura).toFixed(1);
       const idsFaixa = ordenadasX.map((p) => `${p.rotulo} (${p.id})`).join(', ');
       passos.push(
-        `Faixa ${fIdx + 1}: corte horizontal de referência em Y = ${limiteY} mm para definir a altura útil (${faixa.altura.toFixed(1)} mm), liberando: ${idsFaixa}.`
+        `Faixa ${fIdx + 1}: corte longitudinal em Y = ${limiteY} mm (faixa limpa de ${faixa.altura.toFixed(1)} mm), liberando: ${idsFaixa}.`
       );
 
-      // Agrupa peças iguais dentro da mesma faixa
       const gruposIguais = [];
       ordenadasX.forEach((peca) => {
         const ultimo = gruposIguais[gruposIguais.length - 1];
@@ -66,12 +108,12 @@
         const corteX = (grp.itens[grp.itens.length - 1].x + grp.largura).toFixed(1);
         if (grp.itens.length > 1) {
           passos.push(
-            `Sequência de ${grp.itens.length} cortes iguais (${grp.largura} × ${grp.comprimento} mm) até X = ${corteX} mm, gerando as peças [${rotulos}].`
+            `Bloco de ${grp.itens.length} cortes transversais iguais (${grp.largura} × ${grp.comprimento} mm) até X = ${corteX} mm [${rotulos}].`
           );
         } else {
           const unico = grp.itens[0];
           passos.push(
-            `Corte transversal/divisor em X = ${corteX} mm (${grp.largura} × ${grp.comprimento} mm) para produzir a peça [${unico.rotulo} — ${unico.id}].`
+            `Corte transversal em X = ${corteX} mm (${grp.largura} × ${grp.comprimento} mm) para [${unico.rotulo} — ${unico.id}].`
           );
         }
       });
@@ -89,7 +131,7 @@
         if (retalho.largura >= 120) {
           chapa.retalhos.push(retalho);
           passos.push(
-            `Separe como retalho (${retalho.id}): ${retalho.largura.toFixed(0)} × ${retalho.comprimento.toFixed(0)} mm na faixa ${fIdx + 1} (não corte junto às peças).`
+            `Sobra lateral limpa (${retalho.id}): ${retalho.largura.toFixed(0)} × ${retalho.comprimento.toFixed(0)} mm na faixa ${fIdx + 1}.`
           );
         }
       }
@@ -109,7 +151,7 @@
       if (retalhoBase.comprimento >= 150) {
         chapa.retalhos.push(retalhoBase);
         passos.push(
-          `Retalho final da chapa (${retalhoBase.id}): ${retalhoBase.largura.toFixed(0)} × ${retalhoBase.comprimento.toFixed(0)} mm — separe para reaproveitamento.`
+          `Sobra final da chapa (${retalhoBase.id}): ${retalhoBase.largura.toFixed(0)} × ${retalhoBase.comprimento.toFixed(0)} mm.`
         );
       }
     }
@@ -125,10 +167,9 @@
       item.orientacaoVeio === 'largura';
 
     if (travarPorVeio) {
-      // Mantém a orientação original da peça sem girar 90°
-      const w = item.largura;
-      const h = item.comprimento;
-      return [{ w, h, rot: false }].filter((o) => o.w <= largUtil && o.h <= compUtil);
+      return [{ w: item.largura, h: item.comprimento, rot: false }].filter(
+        (o) => o.w <= largUtil && o.h <= compUtil
+      );
     }
 
     if (sentidoChapa === 'comprido') {
@@ -193,17 +234,11 @@
     let somaAproveitamento = 0;
     let maiorRetalhoArea = 0;
 
-    porGrupo.forEach((grupo) => {
-      const ordenadas = [...grupo.itens].sort((a, b) => {
-        if (estrategia === 'largura') {
-          return Math.max(b.largura, b.comprimento) - Math.max(a.largura, a.comprimento);
-        }
-        if (estrategia === 'area') {
-          return b.largura * b.comprimento - a.largura * a.comprimento;
-        }
-        return Math.max(b.comprimento, b.largura) - Math.max(a.comprimento, a.largura);
-      });
+    // Tolerância de altura na mesma faixa para não criar "dentes" inviáveis na serra
+    const toleranciaFaixaMm = Math.max(25, serra * 4);
 
+    porGrupo.forEach((grupo) => {
+      const ordenadas = agruparPorTipoEMedida(grupo.itens, estrategia);
       const chapas = [];
 
       function criarNovaChapa() {
@@ -212,101 +247,136 @@
           largura: larguraPlano,
           sentidoChapa,
           espessuraChapa: grupo.espessuraChapa,
-          cursorX: refilo,
-          cursorY: refilo,
-          alturaFaixa: 0,
+          faixas: [], // { y, altura, cursorX, ultimaChaveTipo, pecas: [] }
           pecas: [],
           retalhos: [],
           sequenciaCortes: []
         };
       }
 
+      function abrirNovaFaixaNaChapa(chapa, ori, chaveTipo) {
+        const yInicial =
+          chapa.faixas.length === 0
+            ? refilo
+            : chapa.faixas[chapa.faixas.length - 1].y +
+              chapa.faixas[chapa.faixas.length - 1].altura +
+              serra;
+
+        if (yInicial + ori.h > refilo + compUtil || ori.w > largUtil) {
+          return null;
+        }
+
+        const faixa = {
+          y: yInicial,
+          altura: ori.h,
+          cursorX: refilo + ori.w,
+          ultimaChaveTipo: chaveTipo,
+          pecas: []
+        };
+
+        const pecaAlocada = {
+          id: '',
+          x: refilo,
+          y: yInicial,
+          largura: ori.w,
+          comprimento: ori.h,
+          rotacionada: ori.rot,
+          espessuraChapa: grupo.espessuraChapa
+        };
+
+        faixa.pecas.push(pecaAlocada);
+        chapa.faixas.push(faixa);
+        chapa.pecas.push(pecaAlocada);
+        return pecaAlocada;
+      }
+
       ordenadas.forEach((item) => {
-        let alocado = false;
+        const chaveTipo = chaveTipoPeca(item);
         const orientacoes = obterOrientacoesPermitidas(item, sentidoChapa, largUtil, compUtil);
+        if (orientacoes.length === 0) return;
 
+        let alocada = null;
+
+        // 1) Tenta encaixar na faixa atual/existente mantendo mesmo tipo e altura compatível (sem degrau/dente)
         for (const chapa of chapas) {
-          for (const ori of orientacoes) {
-            const precisaSerraX = chapa.pecas.length > 0 ? serra : 0;
-            if (
-              chapa.cursorX + precisaSerraX + ori.w <= refilo + largUtil &&
-              chapa.cursorY + ori.h <= refilo + compUtil
-            ) {
-              const x = chapa.cursorX + precisaSerraX;
-              const y = chapa.cursorY;
-              chapa.pecas.push({
-                id: item.id,
-                x,
-                y,
-                largura: ori.w,
-                comprimento: ori.h,
-                rotacionada: ori.rot,
-                respeitarVeio: item.respeitarVeio,
-                orientacaoVeio: item.orientacaoVeio,
-                op: item.op,
-                origem: item.origem,
-                espessuraChapa: grupo.espessuraChapa
-              });
-              chapa.cursorX = x + ori.w;
-              chapa.alturaFaixa = Math.max(chapa.alturaFaixa, ori.h);
-              alocado = true;
-              break;
-            }
+          for (let fIdx = 0; fIdx < chapa.faixas.length; fIdx++) {
+            const faixa = chapa.faixas[fIdx];
+            const ehUltimaFaixa = fIdx === chapa.faixas.length - 1;
+            const mesmoTipoNaFaixa = faixa.ultimaChaveTipo === chaveTipo;
 
-            const novaY = chapa.cursorY + chapa.alturaFaixa + serra;
-            if (
-              chapa.alturaFaixa > 0 &&
-              refilo + ori.w <= refilo + largUtil &&
-              novaY + ori.h <= refilo + compUtil
-            ) {
-              chapa.cursorY = novaY;
-              chapa.cursorX = refilo;
-              chapa.alturaFaixa = ori.h;
-              chapa.pecas.push({
-                id: item.id,
-                x: chapa.cursorX,
-                y: chapa.cursorY,
-                largura: ori.w,
-                comprimento: ori.h,
-                rotacionada: ori.rot,
-                respeitarVeio: item.respeitarVeio,
-                orientacaoVeio: item.orientacaoVeio,
-                op: item.op,
-                origem: item.origem,
-                espessuraChapa: grupo.espessuraChapa
-              });
-              chapa.cursorX += ori.w;
-              alocado = true;
-              break;
+            for (const ori of orientacoes) {
+              const cabeX = faixa.cursorX + serra + ori.w <= refilo + largUtil;
+              const alturaCompativel =
+                Math.abs(ori.h - faixa.altura) <= toleranciaFaixaMm ||
+                (ehUltimaFaixa && ori.h > faixa.altura && faixa.y + ori.h <= refilo + compUtil);
+
+              if (cabeX && (mesmoTipoNaFaixa || alturaCompativel)) {
+                const x = faixa.cursorX + serra;
+                const y = faixa.y;
+                if (ehUltimaFaixa && ori.h > faixa.altura) {
+                  faixa.altura = ori.h;
+                }
+                const pecaObj = {
+                  id: item.id,
+                  x,
+                  y,
+                  largura: ori.w,
+                  comprimento: ori.h,
+                  rotacionada: ori.rot,
+                  respeitarVeio: item.respeitarVeio,
+                  orientacaoVeio: item.orientacaoVeio,
+                  op: item.op,
+                  origem: item.origem,
+                  espessuraChapa: grupo.espessuraChapa
+                };
+                faixa.cursorX = x + ori.w;
+                faixa.ultimaChaveTipo = chaveTipo;
+                faixa.pecas.push(pecaObj);
+                chapa.pecas.push(pecaObj);
+                alocada = pecaObj;
+                break;
+              }
             }
+            if (alocada) break;
           }
-
-          if (alocado) break;
+          if (alocada) break;
         }
 
-        if (!alocado && orientacoes.length > 0) {
+        // 2) Se não coube na faixa atual sem criar dente, abre nova faixa guilhotina na chapa existente
+        if (!alocada) {
+          for (const chapa of chapas) {
+            for (const ori of orientacoes) {
+              const criada = abrirNovaFaixaNaChapa(chapa, ori, chaveTipo);
+              if (criada) {
+                criada.id = item.id;
+                criada.respeitarVeio = item.respeitarVeio;
+                criada.orientacaoVeio = item.orientacaoVeio;
+                criada.op = item.op;
+                criada.origem = item.origem;
+                alocada = criada;
+                break;
+              }
+            }
+            if (alocada) break;
+          }
+        }
+
+        // 3) Se nenhuma chapa comporta, abre nova chapa
+        if (!alocada) {
           const novaChapa = criarNovaChapa();
-          const ori = orientacoes[0];
-          novaChapa.pecas.push({
-            id: item.id,
-            x: novaChapa.cursorX,
-            y: novaChapa.cursorY,
-            largura: ori.w,
-            comprimento: ori.h,
-            rotacionada: ori.rot,
-            respeitarVeio: item.respeitarVeio,
-            orientacaoVeio: item.orientacaoVeio,
-            op: item.op,
-            origem: item.origem,
-            espessuraChapa: grupo.espessuraChapa
-          });
-          novaChapa.cursorX += ori.w;
-          novaChapa.alturaFaixa = ori.h;
-          chapas.push(novaChapa);
-          alocado = true;
+          const criada = abrirNovaFaixaNaChapa(novaChapa, orientacoes[0], chaveTipo);
+          if (criada) {
+            criada.id = item.id;
+            criada.respeitarVeio = item.respeitarVeio;
+            criada.orientacaoVeio = item.orientacaoVeio;
+            criada.op = item.op;
+            criada.origem = item.origem;
+            chapas.push(novaChapa);
+            alocada = criada;
+          }
         }
 
-        if (alocado) {
+        if (alocada) {
           totalPecasAlocadas += 1;
         }
       });
@@ -383,9 +453,9 @@
     };
 
     const descricoes = {
-      comprimento: 'Prioridade por maior dimensão',
-      area: 'Prioridade por maior área de peça',
-      largura: 'Prioridade por eixo de largura'
+      comprimento: 'Guilhotina por maior dimensão (agrupado por tipo)',
+      area: 'Guilhotina por maior área (agrupado por tipo)',
+      largura: 'Guilhotina por eixo de largura (agrupado por tipo)'
     };
 
     const candidatas = ['comprimento', 'area', 'largura'].map((est, idx) => {

@@ -231,6 +231,50 @@
     return selectSentido && selectSentido.value === 'comprido' ? 'comprido' : 'padrao';
   }
 
+  function obterSentidoVeioAtivo() {
+    const selectVeio = document.getElementById('sentidoVeioOtimizacao');
+    const val = selectVeio ? selectVeio.value : 'livre';
+    if (val === 'planilha' || val === 'travado') return val;
+    return 'livre';
+  }
+
+  function interpretarVeioPeca(peca, modoVeio) {
+    if (modoVeio === 'travado') {
+      return {
+        respeitarVeio: true,
+        permitirRotacao: false,
+        orientacaoVeio: peca.orientacaoVeio || 'comprimento'
+      };
+    }
+
+    if (modoVeio === 'planilha') {
+      const bruto = normalizarChave(
+        peca.veio ?? peca.grao ?? peca.sentidoVeio ?? peca.travarVeio ?? ''
+      );
+      const travadoNaPlanilha =
+        peca.respeitarVeio === true ||
+        peca.travarVeio === true ||
+        ['sim', 's', 'true', '1', 'travado', 'fixo', 'veio', 'grao', 'comprimento', 'largura', 'v', 'h'].includes(bruto);
+
+      const orientacaoVeio =
+        bruto === 'largura' || bruto === 'h'
+          ? 'largura'
+          : peca.orientacaoVeio || 'comprimento';
+
+      return {
+        respeitarVeio: travadoNaPlanilha,
+        permitirRotacao: !travadoNaPlanilha,
+        orientacaoVeio
+      };
+    }
+
+    return {
+      respeitarVeio: false,
+      permitirRotacao: true,
+      orientacaoVeio: 'livre'
+    };
+  }
+
   function obterMultiplicadorAtivo() {
     const inputMult = document.getElementById('multiplicadorLoteOtimizacao');
     const val = parseInt(Number(inputMult?.value || 1), 10);
@@ -253,10 +297,17 @@
     const espChapa = Number(inputEsp?.value || cfgBase?.espessuraPadraoMm || 15);
     const espSerra = Number(cfgBase?.serraKerfMm ?? 3.5);
     const sentidoLabel = obterSentidoChapaAtivo() === 'comprido' ? 'Ao Comprido' : 'Padrão';
+    const modoVeio = obterSentidoVeioAtivo();
+    const veioTag =
+      modoVeio === 'travado'
+        ? ' | Veio Travado'
+        : modoVeio === 'planilha'
+        ? ' | Veio p/ Planilha'
+        : '';
     const mult = obterMultiplicadorAtivo();
     const multTag = mult > 1 ? ` | Conjunto ${mult}×` : '';
     const qtdArq = loteArquivos.length > 0 ? ` | ${loteArquivos.length} arq.` : '';
-    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${multTag}${qtdArq}`;
+    badge.textContent = `Chapa: ${espChapa} mm | Serra: ${espSerra} mm | ${sentidoLabel}${veioTag}${multTag}${qtdArq}`;
   }
 
   function reconstruirMapaCores() {
@@ -444,7 +495,9 @@
                 const chaveCor = obterChaveCorPeca(peca);
                 chavesPresentes.add(chaveCor);
                 const cor = obterCorPorChave(chaveCor);
-                const texto = peca.rotulo ? `${peca.rotulo} · ${peca.id}` : peca.id;
+                const sufixoVeio = peca.respeitarVeio ? ' [VEIO]' : '';
+                const baseTexto = peca.rotulo ? `${peca.rotulo} · ${peca.id}` : peca.id;
+                const texto = `${baseTexto}${sufixoVeio}`;
                 return `
                   <g>
                     <rect x="${peca.x}" y="${peca.y}" width="${peca.largura}" height="${peca.comprimento}" fill="${cor.fill}" stroke="${cor.stroke}" stroke-width="4" />
@@ -560,6 +613,7 @@
     reconstruirMapaCores();
 
     const sentidoChapa = obterSentidoChapaAtivo();
+    const modoVeio = obterSentidoVeioAtivo();
     const multiplicador = obterMultiplicadorAtivo();
     const todasValidas = [];
     const todasInvalidas = [];
@@ -569,9 +623,13 @@
       (arq.pecasValidas || []).forEach((p) => {
         const materialFinal = obterMaterialConsolidadoAtivo(p.material);
         const qtdBase = Math.max(1, parseInt(p.quantidade || 1, 10));
+        const infoVeio = interpretarVeioPeca(p, modoVeio);
         todasValidas.push({
           ...p,
           quantidade: qtdBase * multiplicador,
+          respeitarVeio: infoVeio.respeitarVeio,
+          permitirRotacao: infoVeio.permitirRotacao,
+          orientacaoVeio: infoVeio.orientacaoVeio,
           origem: p.origem || arq.nome,
           material: materialFinal,
           espessuraChapa: obterEspessuraChapaAtiva(materialFinal)
@@ -595,6 +653,7 @@
         comprimentoChapa: cfgBase.comprimentoChapaPadraoMm,
         larguraChapa: cfgBase.larguraChapaPadraoMm,
         sentidoChapa,
+        sentidoVeio: modoVeio,
         margemRefilo: cfgBase.margemRefilo
       }
     });
@@ -606,6 +665,9 @@
             const meta = mapaMetaPecas.get(peca.id) || {};
             if (!peca.origem && meta.origem) peca.origem = meta.origem;
             if (!peca.op && meta.op) peca.op = meta.op;
+            if (typeof peca.respeitarVeio !== 'boolean' && modoVeio === 'travado') {
+              peca.respeitarVeio = true;
+            }
           });
         });
       });
@@ -621,6 +683,7 @@
       comprimentoChapaPadraoMm: cfgBase.comprimentoChapaPadraoMm,
       larguraChapaPadraoMm: cfgBase.larguraChapaPadraoMm,
       sentidoChapa,
+      sentidoVeio: modoVeio,
       multiplicadorConjunto: multiplicador,
       arquivosConsolidados: loteArquivos.map((a) => a.nome)
     };
@@ -801,6 +864,7 @@
     const selectMat = document.getElementById('selectMaterialOtimizacao');
     const inputEsp = document.getElementById('espessuraChapaOtimizacao');
     const selectSentido = document.getElementById('sentidoChapaOtimizacao');
+    const selectVeio = document.getElementById('sentidoVeioOtimizacao');
     const inputMult = document.getElementById('multiplicadorLoteOtimizacao');
     const listaBox = document.getElementById('listaArquivosCarregados');
     const paginadorBox = document.getElementById('paginadorAlternativasContainer');
@@ -874,6 +938,14 @@
 
     if (selectSentido) {
       selectSentido.addEventListener('change', async () => {
+        const cfgBase = await obterConfiguracaoBase();
+        atualizarBadgeResumo(cfgBase);
+        agendarRecalculo(120);
+      });
+    }
+
+    if (selectVeio) {
+      selectVeio.addEventListener('change', async () => {
         const cfgBase = await obterConfiguracaoBase();
         atualizarBadgeResumo(cfgBase);
         agendarRecalculo(120);

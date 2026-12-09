@@ -684,12 +684,6 @@
     return false;
   }
 
-  /**
-   * Encaixe guilhotina para seccionadora:
-   * - Encosta na peça mais próxima da mesma faixa (alinhada em Y e mesma altura de corte, evitando dente/degrau)
-   * - Mantém exatamente o espaço da lâmina (serra) entre peças vizinhas
-   * - Se não houver encaixe válido da mesma altura sem dente, retorna valido: false para devolver a peça ao lugar
-   */
   function resolverEncaixeSeccionadora(chapa, desejadoX, desejadoY, larg, comp, ignorarIdx, serra) {
     const refilo = obterRefiloPlano();
     const minX = refilo;
@@ -708,7 +702,6 @@
       return { valido: false };
     }
 
-    // 1) Agrupa faixas existentes por Y
     const faixasMap = new Map();
     outrasPecas.forEach(({ p }) => {
       const chaveY = Number(p.y).toFixed(1);
@@ -727,7 +720,6 @@
     const faixas = Array.from(faixasMap.values()).sort((a, b) => a.y - b.y);
     const candidatos = [];
 
-    // 2) Tenta encaixar dentro de faixas existentes com MESMA altura de corte (zero dente)
     faixas.forEach((faixa) => {
       if (Math.abs(faixa.altura - comp) > 0.1) return;
 
@@ -750,7 +742,6 @@
       });
     });
 
-    // 3) Se não couber nas faixas existentes da mesma altura, permite abrir nova faixa limpa abaixo da última faixa
     const ultimaFaixa = faixas[faixas.length - 1];
     const yNovaFaixa = Math.round((ultimaFaixa.y + ultimaFaixa.altura + serra) * 10) / 10;
     if (yNovaFaixa <= maxY && !temSobreposicao(chapa, minX, yNovaFaixa, larg, comp, ignorarIdx, serra)) {
@@ -838,7 +829,6 @@
     const novaPeca = JSON.parse(JSON.stringify(pecaCopiada));
     const serra = obterSerraPlano();
 
-    // Tenta colar exatamente ao lado direito da peça copiada (com o espaço da lâmina)
     const desejadoX = Number(novaPeca.x || 0) + Number(novaPeca.largura || 0) + serra;
     const desejadoY = Number(novaPeca.y || 0);
 
@@ -1539,7 +1529,6 @@
       );
 
       if (!encaixe.valido) {
-        // Retorna ao lugar original se gerar dente/degrau ou não tiver encaixe guilhotina
         peca.x = origX;
         peca.y = origY;
         renderizarChapas(ultimoPlanoCalculado);
@@ -1547,7 +1536,6 @@
         return;
       }
 
-      // Salva estado anterior para Ctrl+Z antes de confirmar a nova posição encaixada
       const xAntes = peca.x;
       const yAntes = peca.y;
       peca.x = origX;
@@ -1872,7 +1860,7 @@
     }
     if (window.CorteArquivos && typeof window.CorteArquivos.baixarArquivoPTX === 'function') {
       window.CorteArquivos.baixarArquivoPTX(ultimoPlanoCalculado);
-      notificar('Arquivo .PTX exportado.', 'success');
+      notificar('Arquivo .PTX otimizado exportado.', 'success');
     }
   }
 
